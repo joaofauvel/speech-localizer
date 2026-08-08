@@ -84,6 +84,25 @@ def test_ssh_info_maps_json_host_and_port(tmp_path):
     assert info.key_path == "/home/julia/.runpod/ssh/runpodctl-ssh-key"
 
 
+def test_upload_creates_remote_directory_for_directory_sources(tmp_path):
+    runner = FakeRunner()
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "audio.wav").write_bytes(b"audio")
+
+    RunPodClient(make_config(tmp_path), runner).upload(
+        "pod-123",
+        source,
+        "/workspace/jobs/episode/source",
+    )
+
+    assert runner.calls[1][-3:] == [
+        "mkdir",
+        "-p",
+        "/workspace/jobs/episode/source",
+    ]
+
+
 def test_remote_commands_use_runpod_key(tmp_path):
     runner = FakeRunner()
     RunPodClient(make_config(tmp_path), runner).run_remote(

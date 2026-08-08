@@ -217,7 +217,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
-        config = load_config()
+        config = load_config(require_runpod=False)
         run_job(
             args.job_dir,
             WorkerConfig(

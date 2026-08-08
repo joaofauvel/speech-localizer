@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import shlex
 import shutil
 import subprocess
 import sys
@@ -186,14 +187,27 @@ def _job_submit(args: Namespace, config: Config, client: RunPodClient) -> int:
 
 def _job_run(args: Namespace, config: Config, client: RunPodClient) -> int:
     pod_id = _require_pod(config)
-    command = [
-        "python",
+    worker_command = [
+        "/app/.venv/bin/python",
         "-m",
         "speech_localizer.worker",
         "--job-dir",
         f"{config.remote_jobs_dir}/{args.job_id}",
         "--stage",
         args.stage,
+    ]
+    worker_environment = [
+        f"SL_RUNPOD_IMAGE={config.runpod_image}",
+        f"SL_RUNPOD_GPU_ID={config.runpod_gpu_id}",
+        f"SL_CHUNK_SECONDS={config.chunk_seconds}",
+        f"SL_ASR_MODEL_ID={config.asr_model_id}",
+        f"SL_TRANSLATION_MODEL_ID={config.translation_model_id}",
+        "PYTHONPATH=/usr/local/lib/python3.12/dist-packages",
+    ]
+    command = [
+        "sh",
+        "-c",
+        shlex.quote(shlex.join(["env", *worker_environment, *worker_command])),
     ]
     client.run_remote(pod_id, command)
     return 0
@@ -203,8 +217,9 @@ def _job_pull(args: Namespace, config: Config, client: RunPodClient) -> int:
     pod_id = _require_pod(config)
     job_dir = _job_dir(config, args.job_id)
     remote_dir = f"{config.remote_jobs_dir}/{args.job_id}"
-    for name in ("asr", "translation", "manifest.json", "logs"):
-        client.download(pod_id, f"{remote_dir}/{name}", job_dir / name)
+    for name in ("asr", "translation"):
+        client.download(pod_id, f"{remote_dir}/{name}/.", job_dir / name)
+    client.download(pod_id, f"{remote_dir}/manifest.json", job_dir / "manifest.json")
     return 0
 
 

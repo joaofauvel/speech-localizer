@@ -37,7 +37,7 @@ class _SubprocessRunner:
     ) -> subprocess.CompletedProcess[str]:
         return subprocess.run(  # noqa: S603
             args,
-            check=True,
+            check=False,
             capture_output=capture_output,
             text=True,
         )
@@ -175,7 +175,11 @@ class RunPodClient:
 
     def upload(self, pod_id: str, local_path: Path, remote_path: str) -> None:
         """Upload a file or directory to a pod with SCP."""
-        remote_parent = remote_path.rsplit("/", maxsplit=1)[0] or "/"
+        remote_parent = (
+            remote_path
+            if local_path.is_dir()
+            else remote_path.rsplit("/", maxsplit=1)[0] or "/"
+        )
         self.run_remote(pod_id, ["mkdir", "-p", remote_parent])
         info = self.ssh_info(pod_id)
         args = ["scp", *self._ssh_options(info, "-P")]

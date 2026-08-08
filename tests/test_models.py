@@ -31,11 +31,10 @@ class FakeTokenizer:
 class FakeGraniteProcessor:
     tokenizer = FakeTokenizer()
 
-    def __call__(self, prompt, audio, device, sampling_rate, return_tensors):
+    def __call__(self, prompt, *, audio, device, return_tensors):
         self.prompt = prompt
         self.audio = audio
         self.device = device
-        self.sampling_rate = sampling_rate
         self.return_tensors = return_tensors
         return FakeInputs(input_ids=FakeInputIds())
 
@@ -80,7 +79,7 @@ def test_granite_41_passes_audio_to_processor(monkeypatch, tmp_path):
     backend = GraniteSpeechBackend("ibm-granite/granite-speech-4.1-2b", loader=loader)
 
     assert backend.transcribe(chunk) == "decoded transcript"
-    assert processor.sampling_rate == 16000
+    assert processor.audio == [0.0, 0.1]
     assert processor.prompt.startswith("<|audio|>")
 
 

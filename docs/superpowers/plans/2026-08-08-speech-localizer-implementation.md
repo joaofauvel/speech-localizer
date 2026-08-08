@@ -677,7 +677,7 @@ git commit -m "feat: add RunPod lifecycle client"
 - `sl feed download RSS_URL [--limit N]` creates local jobs from feed episodes.
 - `sl job submit JOB_ID` uploads the local job to `/workspace/jobs/<job-id>`.
 - `sl job run JOB_ID [--stage all|asr|translation]` invokes the remote worker.
-- `sl job pull JOB_ID` downloads `asr/`, `translation/`, `manifest.json`, and `logs/`.
+- `sl job pull JOB_ID` downloads `asr/`, `translation/`, and `manifest.json`; the worker does not create a logs directory.
 - `sl local synth JOB_ID` verifies `translation/text.es.txt`, copies it to `local/source.txt`, and prints the path for the existing Kokoro/Abogen workflow. It must not install, configure, or invoke either local tool.
 
 - [ ] **Step 1: Write failing CLI tests with a fake RunPod client**
@@ -689,10 +689,9 @@ def test_job_pull_downloads_only_generated_artifacts(tmp_path, fake_client, monk
     monkeypatch.chdir(tmp_path)
     run_cli(["job", "pull", "episode-abc"], client=fake_client)
     assert fake_client.downloaded == [
-        ("/workspace/jobs/episode-abc/asr", "jobs/episode-abc/asr"),
-        ("/workspace/jobs/episode-abc/translation", "jobs/episode-abc/translation"),
+        ("/workspace/jobs/episode-abc/asr/.", "jobs/episode-abc/asr"),
+        ("/workspace/jobs/episode-abc/translation/.", "jobs/episode-abc/translation"),
         ("/workspace/jobs/episode-abc/manifest.json", "jobs/episode-abc/manifest.json"),
-        ("/workspace/jobs/episode-abc/logs", "jobs/episode-abc/logs"),
     ]
 
 
@@ -718,11 +717,7 @@ Expected: FAIL because the subcommands do not exist.
 
 - [ ] **Step 4: Implement feed and job commands**
 
-`feed download` calls `parse_feed`, applies `--limit` after ordering newest-to-oldest, downloads enclosures, creates jobs, and prints one job ID per line. `job submit` verifies the source and manifest exist, then uploads the entire `source/` directory and manifest. `job run` invokes the remote command:
-
-```text
-python -m speech_localizer.worker --job-dir /workspace/jobs/JOB_ID --stage STAGE
-```
+`feed download` calls `parse_feed`, applies `--limit` after ordering newest-to-oldest, downloads enclosures, creates jobs, and prints one job ID per line. `job submit` verifies the source and manifest exist, then uploads the entire `source/` directory and manifest. `job run` invokes `/app/.venv/bin/python -m speech_localizer.worker --job-dir /workspace/jobs/JOB_ID --stage STAGE` through a shell-quoted remote command, passing the non-secret worker settings and the base image's matching Python 3.12 CUDA package path.
 
 `job pull` downloads only generated artifacts and merges the remote manifest into the local job directory.
 
@@ -786,7 +781,7 @@ Expected: FAIL because no Dockerfile exists.
 
 - [ ] **Step 2: Implement the image**
 
-Use `runpod/pytorch:1.0.3-cu1281-torch291-ubuntu2404` as the CUDA-enabled base. Copy the `uv` binary from `ghcr.io/astral-sh/uv:0.11.21`, install `ffmpeg` and `openssh-server`, copy `docker/entrypoint.sh`, `pyproject.toml`, `uv.lock`, and the package, run `uv sync --frozen --no-dev --extra worker`, and set `CMD ["sleep", "infinity"]`. The entrypoint starts `sshd`, writes RunPod's `PUBLIC_KEY` to root's authorized keys, delegates to `/opt/nvidia/nvidia_entrypoint.sh`, and keeps the container alive so `sl job run` can launch the worker remotely.
+Use `runpod/pytorch:1.0.3-cu1281-torch291-ubuntu2404` as the CUDA-enabled base. Pin the worker dependencies to the base's `torch==2.9.1` and `torchaudio==2.9.1`, and include Pillow for the TranslateGemma processor. Copy the `uv` binary from `ghcr.io/astral-sh/uv:0.11.21`, install `ffmpeg` and `openssh-server`, copy `docker/entrypoint.sh`, `pyproject.toml`, `uv.lock`, and the package, run `uv sync --frozen --no-dev --extra worker`, and set `CMD ["sleep", "infinity"]`. The entrypoint starts `sshd`, writes RunPod's `PUBLIC_KEY` to root's authorized keys, delegates to `/opt/nvidia/nvidia_entrypoint.sh`, and keeps the container alive so `sl job run` can launch the worker remotely.
 
 Do not bake model weights or credentials into the image. Set `HF_HOME=/workspace/huggingface` so a mounted workspace can cache model downloads without changing job artifacts. Keep the worker source and CLI package in the image so the local `job run` command uses the same code version.
 
@@ -796,14 +791,13 @@ Use `docker/login-action` with `registry: ghcr.io` and `${{ secrets.GITHUB_TOKEN
 
 - [ ] **Step 4: Document build, configuration, and model access**
 
-README must include:
+README must include the local wrapper:
 
 ```bash
-uv sync --dev
-cp .env.example .env
-set -a; . ./.env; set +a
-uv run sl pod start
+direnv exec . ./scripts/submit-podcast "PODCAST_RSS_URL"
 ```
+
+The wrapper waits for RunPod image/SSH readiness, runs the one-episode workflow, prepares `local/source.txt`, and stops the pod without rebuilding the image. Manual `sl` commands remain documented for recovery.
 
 Document that the user must accept the Gemma/TranslateGemma terms on Hugging Face and provide `HF_TOKEN` through the environment before `sl pod start`; `RunPodClient.create()` forwards it only to the ephemeral pod environment when present. Document `runpodctl` authentication as an external prerequisite and show `sl job submit`, `sl job run`, `sl job pull`, `sl local synth`, and `sl pod stop` for one job.
 
@@ -864,21 +858,20 @@ Confirm the GHCR workflow publishes the image, then set `SL_RUNPOD_IMAGE` to the
 Run:
 
 ```bash
-uv run sl feed download "PODCAST_RSS_URL" --limit 1
+direnv exec . ./scripts/submit-podcast "PODCAST_RSS_URL"
 ```
 
-Record the printed job ID. Verify the source file and `manifest.json` exist locally before uploading.
+The wrapper records the generated job ID, waits for SSH, and verifies the source/upload/run/pull/synthesis sequence. For manual recovery, use the underlying `sl` commands.
 
 - [ ] **Step 4: Start the disposable GPU pod and run the worker**
 
-Run:
+The wrapper performs:
 
 ```bash
-uv run sl pod start
-uv run sl job submit JOB_ID
-uv run sl job run JOB_ID --stage all
-uv run sl job pull JOB_ID
+direnv exec . ./scripts/submit-podcast "PODCAST_RSS_URL"
 ```
+
+It starts the disposable pod, waits for image/SSH readiness, submits the job, runs ASR and translation, and pulls artifacts.
 
 The first model download may take time. Verify the pulled manifest marks both `asr` and `translation` complete and that Spanish text is non-empty and ordered.
 

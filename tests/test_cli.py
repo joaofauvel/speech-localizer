@@ -1,4 +1,5 @@
 import os
+import shlex
 from unittest.mock import patch
 
 import pytest
@@ -39,12 +40,55 @@ def test_load_config_requires_runpod_image_and_gpu():
         load_config({})
 
 
+def test_load_config_worker_mode_uses_safe_runpod_defaults():
+    config = load_config({}, require_runpod=False)
+
+    assert config.runpod_image == "worker"
+    assert config.runpod_gpu_id == "worker"
+
+
 class FakeClient:
     def __init__(self):
         self.downloaded = []
+        self.remote_commands = []
 
     def download(self, _pod_id, remote_path, local_path):
         self.downloaded.append((remote_path, str(local_path)))
+
+    def run_remote(self, _pod_id, command):
+        self.remote_commands.append(command)
+
+
+def test_job_run_uses_worker_virtualenv(tmp_path):
+    client = FakeClient()
+
+    with patch("speech_localizer.cli.read_pod_id", return_value="pod-123"):
+        result = run_cli(
+            ["job", "run", "episode-abc", "--stage", "all"],
+            repo_dir=tmp_path,
+            client=client,
+        )
+
+    assert result == 0
+    worker_script = shlex.join(
+        [
+            "env",
+            "SL_RUNPOD_IMAGE=ghcr.io/example/speech-localizer:main",
+            "SL_RUNPOD_GPU_ID=NVIDIA GeForce RTX 4090",
+            "SL_CHUNK_SECONDS=60",
+            "SL_ASR_MODEL_ID=ibm-granite/granite-speech-4.1-2b",
+            "SL_TRANSLATION_MODEL_ID=google/translategemma-12b-it",
+            "PYTHONPATH=/usr/local/lib/python3.12/dist-packages",
+            "/app/.venv/bin/python",
+            "-m",
+            "speech_localizer.worker",
+            "--job-dir",
+            "/workspace/jobs/episode-abc",
+            "--stage",
+            "all",
+        ]
+    )
+    assert client.remote_commands == [["sh", "-c", shlex.quote(worker_script)]]
 
 
 def test_job_pull_downloads_only_generated_artifacts(tmp_path):
@@ -57,10 +101,9 @@ def test_job_pull_downloads_only_generated_artifacts(tmp_path):
 
     assert result == 0
     assert client.downloaded == [
-        ("/workspace/jobs/episode-abc/asr", str(job_dir / "asr")),
-        ("/workspace/jobs/episode-abc/translation", str(job_dir / "translation")),
+        ("/workspace/jobs/episode-abc/asr/.", str(job_dir / "asr")),
+        ("/workspace/jobs/episode-abc/translation/.", str(job_dir / "translation")),
         ("/workspace/jobs/episode-abc/manifest.json", str(job_dir / "manifest.json")),
-        ("/workspace/jobs/episode-abc/logs", str(job_dir / "logs")),
     ]
 
 

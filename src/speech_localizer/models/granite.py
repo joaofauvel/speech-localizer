@@ -45,7 +45,7 @@ class GraniteSpeechBackend:
         soundfile: Any = importlib.import_module("soundfile")
         processor: Any = self._processor
         model: Any = self._model
-        samples, sample_rate = soundfile.read(str(chunk.path), dtype="float32")
+        samples, _ = soundfile.read(str(chunk.path), dtype="float32")
         tokenizer = processor.tokenizer
         user_prompt = "<|audio|>transcribe the speech with proper punctuation and capitalization."
         chat = [{"role": "user", "content": user_prompt}]
@@ -57,9 +57,8 @@ class GraniteSpeechBackend:
         device = model.device
         model_inputs = processor(
             prompt,
-            samples,
+            audio=samples,
             device=device,
-            sampling_rate=sample_rate,
             return_tensors="pt",
         ).to(device)
         input_length = model_inputs["input_ids"].shape[-1]
