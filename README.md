@@ -29,7 +29,7 @@ set -a; . ./.env; set +a
 
 ## One-job workflow
 
-The first image is published to GHCR by GitHub Actions after pushing to `main`. Once `SL_RUNPOD_IMAGE` points at that image:
+The image is published to public GHCR by GitHub Actions after pushing to `main`. It keeps a sleep process alive for SSH; `sl job run` launches the worker remotely. Once `SL_RUNPOD_IMAGE` points at that image:
 
 ```bash
 uv run sl pod start

@@ -18,4 +18,4 @@ COPY src ./src
 
 RUN uv sync --frozen --no-dev --extra worker
 
-CMD ["python", "-m", "speech_localizer.worker"]
+CMD ["sleep", "infinity"]
