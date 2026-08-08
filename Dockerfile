@@ -18,4 +18,4 @@ COPY src ./src
 
 RUN uv sync --frozen --no-dev --extra worker
 
-ENTRYPOINT ["python", "-m", "speech_localizer.worker"]
+CMD ["python", "-m", "speech_localizer.worker"]

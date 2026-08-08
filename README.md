@@ -47,5 +47,5 @@ Open the printed `jobs/JOB_ID/local/source.txt` with the existing Kokoro/Abogen 
 
 ```bash
 docker build -t speech-localizer:local .
-docker run --rm speech-localizer:local --help
+docker run --rm --entrypoint python speech-localizer:local -m speech_localizer.worker --help
 ```

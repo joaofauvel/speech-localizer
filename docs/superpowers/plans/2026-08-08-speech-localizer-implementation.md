@@ -770,7 +770,7 @@ git commit -m "feat: add local job and pod commands"
 
 **Interfaces:**
 - `docker build -t speech-localizer:local .` produces the worker image.
-- Container default command is `python -m speech_localizer.worker`.
+- Container default command is `python -m speech_localizer.worker`, set with `CMD` so the RunPod base image keeps its SSH bootstrap entrypoint.
 - `docker run --gpus all ... --help` prints worker help without downloading model weights.
 - GitHub Actions publishes `ghcr.io/<owner>/speech-localizer:main` on pushes to `main`.
 
@@ -786,11 +786,7 @@ Expected: FAIL because no Dockerfile exists.
 
 - [ ] **Step 2: Implement the image**
 
-Use `runpod/pytorch:1.0.3-cu1281-torch291-ubuntu2404` as the CUDA-enabled base. Copy the `uv` binary from `ghcr.io/astral-sh/uv:0.11.21`, install `ffmpeg`, copy `pyproject.toml`, `uv.lock`, and the package, run `uv sync --frozen --no-dev --extra worker`, and set:
-
-```dockerfile
-ENTRYPOINT ["python3", "-m", "speech_localizer.worker"]
-```
+Use `runpod/pytorch:1.0.3-cu1281-torch291-ubuntu2404` as the CUDA-enabled base. Copy the `uv` binary from `ghcr.io/astral-sh/uv:0.11.21`, install `ffmpeg`, copy `pyproject.toml`, `uv.lock`, and the package, run `uv sync --frozen --no-dev --extra worker`, and set the worker as `CMD ["python", "-m", "speech_localizer.worker"]` rather than replacing the base image `ENTRYPOINT`, so RunPod SSH remains available.
 
 Do not bake model weights or credentials into the image. Set `HF_HOME=/workspace/huggingface` so a mounted workspace can cache model downloads without changing job artifacts. Keep the worker source and CLI package in the image so the local `job run` command uses the same code version.
 
@@ -820,7 +816,7 @@ uv run pytest -q
 uv run ruff check .
 uv run mypy src
 docker build -t speech-localizer:local .
-docker run --rm speech-localizer:local --help
+docker run --rm --entrypoint python speech-localizer:local -m speech_localizer.worker --help
 ```
 
 Expected: all tests PASS, image build succeeds, and worker help exits 0 without downloading model weights.
