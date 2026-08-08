@@ -167,7 +167,7 @@ Add this minimal packaging configuration:
 name = "speech-localizer"
 version = "0.1.0"
 requires-python = ">=3.10"
-dependencies = []
+dependencies = ["defusedxml>=0.7,<1"]
 
 [project.optional-dependencies]
 worker = [
@@ -183,6 +183,7 @@ dev = [
     "pytest>=8,<9",
     "ruff>=0.11,<1",
     "mypy>=1.15,<2",
+    "types-defusedxml>=0.7,<1",
 ]
 
 [project.scripts]
