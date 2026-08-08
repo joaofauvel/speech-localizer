@@ -29,8 +29,8 @@ def test_load_config_uses_safe_defaults(monkeypatch, tmp_path):
     assert config.jobs_dir == tmp_path / "jobs"
     assert config.state_dir == tmp_path / ".state"
     assert config.chunk_seconds == 60
-    assert config.asr_model_id == "ibm-granite/granite-3.2-8b-speech"
-    assert config.translation_model_id == "google/translategemma-4b-it"
+    assert config.asr_model_id == "ibm-granite/granite-speech-4.1-2b"
+    assert config.translation_model_id == "google/translategemma-12b-it"
 
 
 def test_load_config_requires_runpod_image_and_gpu():

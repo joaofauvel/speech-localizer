@@ -12,8 +12,8 @@
 
 - Keep the implementation filesystem-based; do not add a database, web UI, queue, or always-on service.
 - Keep the repository and image public-safe: never commit credentials, media, transcripts, translations, model weights, caches, or pod IDs.
-- Use `ibm-granite/granite-3.2-8b-speech` through `GraniteSpeechProcessor` and `GraniteSpeechForConditionalGeneration` for ASR.
-- Use `google/translategemma-4b-it` through `AutoProcessor` and `AutoModelForImageTextToText` for translation.
+- Use `ibm-granite/granite-speech-4.1-2b` through `AutoProcessor` and `AutoModelForSpeechSeq2Seq` for punctuated ASR.
+- Use `google/translategemma-12b-it` through `AutoProcessor` and `AutoModelForImageTextToText` for translation.
 - Feed TranslateGemma one ASR segment at a time by default; its model card specifies a 2K-token input context and a strict single-entry user content format.
 - Normalize input audio to mono 16 kHz WAV and split it into 60-second chunks before ASR.
 - Load ASR and translation models sequentially and release the first model before loading the second.
@@ -118,8 +118,8 @@ def test_load_config_uses_safe_defaults(monkeypatch, tmp_path):
     assert config.jobs_dir == tmp_path / "jobs"
     assert config.state_dir == tmp_path / ".state"
     assert config.chunk_seconds == 60
-    assert config.asr_model_id == "ibm-granite/granite-3.2-8b-speech"
-    assert config.translation_model_id == "google/translategemma-4b-it"
+    assert config.asr_model_id == "ibm-granite/granite-speech-4.1-2b"
+    assert config.translation_model_id == "google/translategemma-12b-it"
 
 
 def test_load_config_requires_runpod_image_and_gpu(monkeypatch):
@@ -418,7 +418,7 @@ git commit -m "feat: add feed downloads and audio chunking"
 - Modify: `pyproject.toml`
 
 **Interfaces:**
-- `GraniteSpeechBackend(model_id: str, loader: ModelLoader | None = None)` with `transcribe(chunk: AudioChunk) -> str` and `close() -> None`.
+- `GraniteSpeechBackend(model_id: str, loader: ModelLoader | None = None)` with `transcribe(chunk: AudioChunk) -> str` and `close() -> None`; the default loader uses `AutoProcessor` and `AutoModelForSpeechSeq2Seq`.
 - `TranslateGemmaBackend(model_id: str, loader: ModelLoader | None = None)` with `build_message(text: str, source_lang_code: str, target_lang_code: str) -> list[dict[str, object]]`, `translate(text: str, source_lang_code: str = "en", target_lang_code: str = "es") -> str`, and `close() -> None`.
 - `ModelLoader = Callable[[str], tuple[object, object]]` is a test-injectable loader returning the processor and model objects needed by an adapter.
 - Importing either model module locally must not import `torch` or `transformers` until the backend constructor is used.
@@ -427,7 +427,7 @@ git commit -m "feat: add feed downloads and audio chunking"
 
 ```python
 def test_translategemma_builds_required_single_entry_message(monkeypatch):
-    backend = TranslateGemmaBackend("google/translategemma-4b-it", loader=fake_loader)
+    backend = TranslateGemmaBackend("google/translategemma-12b-it", loader=fake_loader)
     message = backend.build_message("The senate met.", "en", "es")
     assert message == [{
         "role": "user",
@@ -440,11 +440,11 @@ def test_translategemma_builds_required_single_entry_message(monkeypatch):
     }]
 
 
-def test_granite_passes_16khz_audio_to_processor(fake_granite, tmp_path):
+def test_granite_41_builds_audio_transcription_prompt(fake_granite, tmp_path):
     chunk = AudioChunk(0, tmp_path / "chunk.wav", 0.0, 60.0)
-    backend = GraniteSpeechBackend("ibm-granite/granite-3.2-8b-speech", loader=fake_granite)
+    backend = GraniteSpeechBackend("ibm-granite/granite-speech-4.1-2b", loader=fake_granite)
     assert backend.transcribe(chunk) == "decoded transcript"
-    assert fake_granite.processor.sample_rate == 16000
+    assert fake_granite.processor.sampling_rate == 16000
 ```
 
 - [ ] **Step 2: Run adapter tests to verify they fail**
@@ -459,13 +459,7 @@ Expected: FAIL because the model adapters do not exist.
 
 - [ ] **Step 3: Implement the Granite Speech adapter**
 
-Lazy-load these classes inside the constructor:
-
-```python
-from transformers import GraniteSpeechForConditionalGeneration, GraniteSpeechProcessor
-```
-
-Load the processor and model with `from_pretrained(model_id, device_map="auto")`. Read each normalized WAV with `soundfile`, pass its samples to `processor(audio=samples, sampling_rate=16000, return_tensors="pt")`, move inputs to the model device, call `generate(max_new_tokens=512)`, and decode with `processor.batch_decode(..., skip_special_tokens=True)[0]`. Use `torch.inference_mode()` and delete model/processor in `close()` followed by `torch.cuda.empty_cache()` when CUDA is available.
+Lazy-load `AutoProcessor`, `AutoModelForSpeechSeq2Seq`, and `torch` inside the constructor/default loader. Load the model with `device_map="cuda"` when CUDA is available and `torch_dtype=torch.bfloat16`. Read each normalized WAV with `soundfile`, build the prompt `<|audio|>transcribe the speech with proper punctuation and capitalization.`, apply the tokenizer chat template, and call `processor(prompt, samples, device=device, sampling_rate=sample_rate, return_tensors="pt")`. Generate deterministically with `max_new_tokens=512`, `do_sample=False`, and `num_beams=1`; remove the input-token prefix before tokenizer decoding. Use `torch.inference_mode()` and release model/processor references in `close()` followed by `torch.cuda.empty_cache()` when CUDA is available.
 
 - [ ] **Step 4: Implement the TranslateGemma adapter**
 

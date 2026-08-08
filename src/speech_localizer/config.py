@@ -64,8 +64,8 @@ def load_config(environ: Mapping[str, str] | None = None) -> Config:
         remote_jobs_dir=env.get("SL_REMOTE_JOBS_DIR", "/workspace/jobs"),
         ssh_user=env.get("SL_SSH_USER", "root"),
         chunk_seconds=_positive_int(env, "SL_CHUNK_SECONDS", 60),
-        asr_model_id=env.get("SL_ASR_MODEL_ID", "ibm-granite/granite-3.2-8b-speech"),
+        asr_model_id=env.get("SL_ASR_MODEL_ID", "ibm-granite/granite-speech-4.1-2b"),
         translation_model_id=env.get(
-            "SL_TRANSLATION_MODEL_ID", "google/translategemma-4b-it"
+            "SL_TRANSLATION_MODEL_ID", "google/translategemma-12b-it"
         ),
     )
