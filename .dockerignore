@@ -1,0 +1,15 @@
+.git
+.github
+.venv
+.ruff_cache
+.mypy_cache
+.pytest_cache
+jobs
+.state
+model-cache
+huggingface
+*.mp3
+*.wav
+*.m4a
+*.ogg
+tests
