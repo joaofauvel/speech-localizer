@@ -16,7 +16,13 @@ class FakeRunner:
         if call[:3] == ["runpodctl", "pod", "create"]:
             payload = {"id": "pod-123"}
         elif call[:3] == ["runpodctl", "ssh", "info"]:
-            payload = {"host": "1.2.3.4", "port": 22222}
+            payload = {
+                "ip": "1.2.3.4",
+                "port": 22222,
+                "ssh_key": {
+                    "path": "/home/julia/.runpod/ssh/runpodctl-ssh-key",
+                },
+            }
         else:
             payload = {"id": "pod-123", "desiredStatus": "RUNNING"}
         return CompletedProcess(call, 0, json.dumps(payload), "")
@@ -50,6 +56,11 @@ def test_create_uses_current_runpodctl_flags(tmp_path):
         "--gpu-id",
         "NVIDIA GeForce RTX 4090",
     ]
+    ports_index = runner.calls[0].index("--ports")
+    assert runner.calls[0][ports_index : ports_index + 2] == [
+        "--ports",
+        "22/tcp",
+    ]
 
 
 def test_ssh_info_maps_json_host_and_port(tmp_path):
@@ -59,3 +70,24 @@ def test_ssh_info_maps_json_host_and_port(tmp_path):
     assert info.host == "1.2.3.4"
     assert info.port == 22222
     assert info.user == "root"
+    assert info.key_path == "/home/julia/.runpod/ssh/runpodctl-ssh-key"
+
+
+def test_remote_commands_use_runpod_key(tmp_path):
+    runner = FakeRunner()
+    RunPodClient(make_config(tmp_path), runner).run_remote(
+        "pod-123",
+        ["true"],
+    )
+
+    assert runner.calls[-1] == [
+        "ssh",
+        "-o",
+        "BatchMode=yes",
+        "-i",
+        "/home/julia/.runpod/ssh/runpodctl-ssh-key",
+        "-p",
+        "22222",
+        "root@1.2.3.4",
+        "true",
+    ]

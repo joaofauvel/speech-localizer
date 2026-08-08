@@ -770,7 +770,7 @@ git commit -m "feat: add local job and pod commands"
 
 **Interfaces:**
 - `docker build -t speech-localizer:local .` produces the worker image.
-- Container default command is `sleep infinity`, set with `CMD` so the RunPod base image keeps its SSH bootstrap entrypoint; the worker is launched remotely with `sl job run`.
+- Container default command is `sleep infinity`; a small entrypoint starts OpenSSH using RunPod's `PUBLIC_KEY`, delegates to the NVIDIA base entrypoint, and keeps the worker container alive so `sl job run` can launch the worker remotely.
 - `docker run --gpus all ... --help` prints worker help without downloading model weights.
 - GitHub Actions publishes `ghcr.io/<owner>/speech-localizer:main` on pushes to `main`.
 
@@ -786,7 +786,7 @@ Expected: FAIL because no Dockerfile exists.
 
 - [ ] **Step 2: Implement the image**
 
-Use `runpod/pytorch:1.0.3-cu1281-torch291-ubuntu2404` as the CUDA-enabled base. Copy the `uv` binary from `ghcr.io/astral-sh/uv:0.11.21`, install `ffmpeg`, copy `pyproject.toml`, `uv.lock`, and the package, run `uv sync --frozen --no-dev --extra worker`, and set `CMD ["sleep", "infinity"]` rather than replacing the base image `ENTRYPOINT`, so the container stays alive for RunPod SSH and `sl job run` can launch the worker remotely.
+Use `runpod/pytorch:1.0.3-cu1281-torch291-ubuntu2404` as the CUDA-enabled base. Copy the `uv` binary from `ghcr.io/astral-sh/uv:0.11.21`, install `ffmpeg` and `openssh-server`, copy `docker/entrypoint.sh`, `pyproject.toml`, `uv.lock`, and the package, run `uv sync --frozen --no-dev --extra worker`, and set `CMD ["sleep", "infinity"]`. The entrypoint starts `sshd`, writes RunPod's `PUBLIC_KEY` to root's authorized keys, delegates to `/opt/nvidia/nvidia_entrypoint.sh`, and keeps the container alive so `sl job run` can launch the worker remotely.
 
 Do not bake model weights or credentials into the image. Set `HF_HOME=/workspace/huggingface` so a mounted workspace can cache model downloads without changing job artifacts. Keep the worker source and CLI package in the image so the local `job run` command uses the same code version.
 

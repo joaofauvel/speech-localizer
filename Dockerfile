@@ -10,12 +10,16 @@ ENV HF_HOME=/workspace/huggingface \
 WORKDIR /app
 
 RUN apt-get update \
-    && apt-get install --no-install-recommends -y ffmpeg openssh-client \
+    && apt-get install --no-install-recommends -y ffmpeg openssh-server \
     && rm -rf /var/lib/apt/lists/*
+
+COPY docker/entrypoint.sh /usr/local/bin/speech-localizer-entrypoint
+RUN chmod 755 /usr/local/bin/speech-localizer-entrypoint
 
 COPY pyproject.toml uv.lock README.md ./
 COPY src ./src
 
 RUN uv sync --frozen --no-dev --extra worker
 
+ENTRYPOINT ["/usr/local/bin/speech-localizer-entrypoint"]
 CMD ["sleep", "infinity"]

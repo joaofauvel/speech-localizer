@@ -50,6 +50,7 @@ class SSHInfo:
     host: str
     port: int
     user: str
+    key_path: str | None = None
 
 
 def _json_object(result: subprocess.CompletedProcess[str]) -> dict[str, Any]:
@@ -103,6 +104,8 @@ class RunPodClient:
                 "--container-disk-in-gb",
                 str(self._config.runpod_container_disk_gb),
                 "--ssh",
+                "--ports",
+                "22/tcp",
                 "--output",
                 "json",
             ]
@@ -135,11 +138,23 @@ class RunPodClient:
         user = payload.get("user", self._config.ssh_user)
         if not isinstance(user, str) or not user:
             user = self._config.ssh_user
-        return SSHInfo(host=host, port=port, user=user)
+        raw_key = payload.get("ssh_key")
+        key_path = raw_key.get("path") if isinstance(raw_key, dict) else None
+        if key_path is not None and not isinstance(key_path, str):
+            raise TypeError("RunPod SSH response has an invalid key path")
+        return SSHInfo(host=host, port=port, user=user, key_path=key_path)
 
     @staticmethod
     def _target(info: SSHInfo) -> str:
         return f"{info.user}@{info.host}"
+
+    @staticmethod
+    def _ssh_options(info: SSHInfo, port_flag: str) -> list[str]:
+        options = ["-o", "BatchMode=yes"]
+        if info.key_path:
+            options.extend(["-i", info.key_path])
+        options.extend([port_flag, str(info.port)])
+        return options
 
     def run_remote(self, pod_id: str, command: Sequence[str]) -> None:
         """Run a command through the pod's SSH endpoint."""
@@ -147,10 +162,7 @@ class RunPodClient:
         self._run(
             [
                 "ssh",
-                "-o",
-                "BatchMode=yes",
-                "-p",
-                str(info.port),
+                *self._ssh_options(info, "-p"),
                 self._target(info),
                 *command,
             ]
@@ -161,7 +173,7 @@ class RunPodClient:
         remote_parent = remote_path.rsplit("/", maxsplit=1)[0] or "/"
         self.run_remote(pod_id, ["mkdir", "-p", remote_parent])
         info = self.ssh_info(pod_id)
-        args = ["scp", "-o", "BatchMode=yes", "-P", str(info.port)]
+        args = ["scp", *self._ssh_options(info, "-P")]
         source = str(local_path)
         target = f"{self._target(info)}:{remote_path}"
         if local_path.is_dir():
@@ -178,10 +190,7 @@ class RunPodClient:
         self._run(
             [
                 "scp",
-                "-o",
-                "BatchMode=yes",
-                "-P",
-                str(info.port),
+                *self._ssh_options(info, "-P"),
                 "-r",
                 f"{self._target(info)}:{remote_path}",
                 str(local_path),
