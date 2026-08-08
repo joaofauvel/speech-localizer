@@ -805,7 +805,7 @@ set -a; . ./.env; set +a
 uv run sl pod start
 ```
 
-Document that the user must accept the Gemma/TranslateGemma terms on Hugging Face and provide `HF_TOKEN` through the environment if the model download requires authentication. Document `runpodctl` authentication as an external prerequisite and show `sl job submit`, `sl job run`, `sl job pull`, `sl local synth`, and `sl pod stop` for one job.
+Document that the user must accept the Gemma/TranslateGemma terms on Hugging Face and provide `HF_TOKEN` through the environment before `sl pod start`; `RunPodClient.create()` forwards it only to the ephemeral pod environment when present. Document `runpodctl` authentication as an external prerequisite and show `sl job submit`, `sl job run`, `sl job pull`, `sl local synth`, and `sl pod stop` for one job.
 
 - [ ] **Step 5: Run Docker and Python verification**
 

@@ -27,6 +27,7 @@ class Config:
     chunk_seconds: int
     asr_model_id: str
     translation_model_id: str
+    huggingface_token: str | None = None
 
 
 def _positive_int(env: Mapping[str, str], name: str, default: int) -> int:
@@ -68,4 +69,5 @@ def load_config(environ: Mapping[str, str] | None = None) -> Config:
         translation_model_id=env.get(
             "SL_TRANSLATION_MODEL_ID", "google/translategemma-12b-it"
         ),
+        huggingface_token=env.get("HF_TOKEN") or None,
     )

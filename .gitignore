@@ -20,3 +20,5 @@ huggingface/
 *.wav
 *.m4a
 *.ogg
+.envrc
+.direnv/

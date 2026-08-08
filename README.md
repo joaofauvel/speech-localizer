@@ -18,13 +18,14 @@ uv run mypy src
 - `uv`, Docker, `ffmpeg`, SSH/SCP, and an authenticated `runpodctl`.
 - A RunPod GPU ID in `SL_RUNPOD_GPU_ID`.
 - Hugging Face access for the selected Granite Speech and TranslateGemma models.
-- Accept the Gemma/TranslateGemma terms on Hugging Face. Export `HF_TOKEN` if the model download requires it.
+- Accept the Gemma/TranslateGemma terms on Hugging Face and export `HF_TOKEN` before `sl pod start`; the token is forwarded only to the ephemeral pod and is never committed.
 
 Copy `.env.example` and set the RunPod image/GPU values:
 
 ```bash
 cp .env.example .env
 set -a; . ./.env; set +a
+export HF_TOKEN='hf_your_token_here'
 ```
 
 ## One-job workflow

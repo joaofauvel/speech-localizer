@@ -20,17 +20,18 @@ def run_cli(argv, repo_dir=None, client=None):
 
 def test_load_config_uses_safe_defaults(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
-    config = load_config(
-        {
-            "SL_RUNPOD_IMAGE": "ghcr.io/example/speech-localizer:main",
-            "SL_RUNPOD_GPU_ID": "NVIDIA GeForce RTX 4090",
-        }
-    )
+    environment = {
+        "SL_RUNPOD_IMAGE": "ghcr.io/example/speech-localizer:main",
+        "SL_RUNPOD_GPU_ID": "NVIDIA GeForce RTX 4090",
+        "HF_TOKEN": "hf-test-token",
+    }
+    config = load_config(environment)
     assert config.jobs_dir == tmp_path / "jobs"
     assert config.state_dir == tmp_path / ".state"
     assert config.chunk_seconds == 60
     assert config.asr_model_id == "ibm-granite/granite-speech-4.1-2b"
     assert config.translation_model_id == "google/translategemma-12b-it"
+    assert config.huggingface_token == environment["HF_TOKEN"]
 
 
 def test_load_config_requires_runpod_image_and_gpu():

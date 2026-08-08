@@ -88,28 +88,33 @@ class RunPodClient:
 
     def create(self) -> str:
         """Create a GPU pod from the configured public image."""
-        payload = self._run_json(
-            [
-                "runpodctl",
-                "pod",
-                "create",
-                "--name",
-                self._config.runpod_pod_name,
-                "--image",
-                self._config.runpod_image,
-                "--gpu-id",
-                self._config.runpod_gpu_id,
-                "--gpu-count",
-                "1",
-                "--container-disk-in-gb",
-                str(self._config.runpod_container_disk_gb),
-                "--ssh",
-                "--ports",
-                "22/tcp",
-                "--output",
-                "json",
-            ]
-        )
+        args = [
+            "runpodctl",
+            "pod",
+            "create",
+            "--name",
+            self._config.runpod_pod_name,
+            "--image",
+            self._config.runpod_image,
+            "--gpu-id",
+            self._config.runpod_gpu_id,
+            "--gpu-count",
+            "1",
+            "--container-disk-in-gb",
+            str(self._config.runpod_container_disk_gb),
+            "--ssh",
+            "--ports",
+            "22/tcp",
+        ]
+        if self._config.huggingface_token:
+            args.extend(
+                [
+                    "--env",
+                    json.dumps({"HF_TOKEN": self._config.huggingface_token}),
+                ]
+            )
+        args.extend(["--output", "json"])
+        payload = self._run_json(args)
         return _string_field(payload, ("id", "podId", "pod_id"))
 
     def start(self, pod_id: str) -> None:

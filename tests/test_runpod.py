@@ -28,7 +28,7 @@ class FakeRunner:
         return CompletedProcess(call, 0, json.dumps(payload), "")
 
 
-def make_config(tmp_path: Path) -> Config:
+def make_config(tmp_path: Path, huggingface_token: str | None = None) -> Config:
     return Config(
         repo_dir=tmp_path,
         jobs_dir=tmp_path / "jobs",
@@ -42,6 +42,7 @@ def make_config(tmp_path: Path) -> Config:
         chunk_seconds=60,
         asr_model_id="fake-asr",
         translation_model_id="fake-translation",
+        huggingface_token=huggingface_token,
     )
 
 
@@ -61,6 +62,16 @@ def test_create_uses_current_runpodctl_flags(tmp_path):
         "--ports",
         "22/tcp",
     ]
+
+
+def test_create_forwards_huggingface_token_to_pod(tmp_path):
+    runner = FakeRunner()
+    RunPodClient(make_config(tmp_path, "hf-test-token"), runner).create()
+
+    env_index = runner.calls[0].index("--env")
+    assert json.loads(runner.calls[0][env_index + 1]) == {
+        "HF_TOKEN": "hf-test-token",
+    }
 
 
 def test_ssh_info_maps_json_host_and_port(tmp_path):
