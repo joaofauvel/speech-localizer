@@ -32,6 +32,34 @@ Keep llama.cpp build output, Ollama's model volume, Granite model files, and
 all generated jobs outside Git. Compose reads the canonical `.env` file; the
 application never needs to parse `.envrc`.
 
+### Verify NVIDIA container support
+
+The host NVIDIA driver and Docker's NVIDIA integration are separate
+requirements. Install the **NVIDIA Container Toolkit** using your distribution's
+package manager, then configure Docker and generate its CDI device definition:
+
+```bash
+nvidia-smi
+sudo nvidia-ctk runtime configure --runtime=docker
+sudo install -d -m 0755 /etc/cdi
+sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml
+sudo systemctl restart docker
+nvidia-ctk cdi list
+```
+
+Verify GPU passthrough before building the project image:
+
+```bash
+docker run --rm --gpus all \
+  nvidia/cuda:13.3.1-base-ubuntu24.04 \
+  nvidia-smi
+```
+
+If Docker reports `failed to discover GPU vendor from CDI: no known GPU vendor
+found`, the toolkit is missing or Docker has not been configured/restarted, or
+`/etc/cdi/nvidia.yaml` is absent. See the distro-specific installation guide:
+<https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html>.
+
 ## Local Compose setup
 
 Compose orchestrates the complete pipeline through Spanish text: an Ollama
