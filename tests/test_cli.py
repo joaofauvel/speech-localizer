@@ -163,6 +163,10 @@ def test_feed_download_does_not_require_runpod_configuration(tmp_path):
         patch("speech_localizer.cli.parse_feed", return_value=[episode]),
         patch("speech_localizer.cli.download_episode", return_value=source),
         patch("speech_localizer.cli.create_job", return_value=job_dir),
+        patch(
+            "speech_localizer.cli._client",
+            side_effect=AssertionError("feed built a RunPod client"),
+        ),
     ):
         result = main(["feed", "download", "https://example.test/rss"], repo_dir=tmp_path)
 
@@ -198,6 +202,27 @@ def test_local_run_requires_local_configuration(tmp_path):
         result = main(["local", "run", job_dir.name], repo_dir=tmp_path)
 
     assert result == 1
+
+
+@pytest.mark.parametrize("argv", [["pod", "status"], ["job", "run", "episode-abc"]])
+def test_runpod_commands_require_runpod_configuration(tmp_path, argv):
+    with patch.dict(os.environ, {}, clear=True):
+        result = main(argv, repo_dir=tmp_path)
+
+    assert result == 1
+
+
+def test_local_synth_does_not_require_configuration(tmp_path):
+    job_dir = make_job(tmp_path, "episode.mp3")
+    translation = job_dir / "translation" / "text.es.txt"
+    translation.write_text("Texto de prueba.\n", encoding="utf-8")
+    update_stage(job_dir, "translation", "complete", "translation/segments.es.json")
+
+    with patch.dict(os.environ, {}, clear=True):
+        result = main(["local", "synth", job_dir.name], repo_dir=tmp_path)
+
+    assert result == 0
+    assert (job_dir / "local/source.txt").read_text(encoding="utf-8") == "Texto de prueba.\n"
 
 
 def test_local_synth_prepares_abogen_input(tmp_path):

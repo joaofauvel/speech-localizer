@@ -291,11 +291,11 @@ def _dispatch(args: Namespace, root: Path, config: Config | None, client: object
         return _local_run(args, config)
     if config is None:
         raise RuntimeError("configuration is required for this command")
+    if args.group == "feed":
+        return _feed_download(args, config)
     pod_client = _client(config, client)
     if args.group == "pod":
         return _dispatch_pod(args, config, pod_client)
-    if args.group == "feed":
-        return _feed_download(args, config)
     return _dispatch_job(args, config, pod_client)
 
 
