@@ -138,9 +138,15 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("rss_url", help="RSS or Atom feed URL")
     parser.add_argument(
+        "--backend",
+        choices=("local", "runpod"),
+        default="local",
+        help="inference backend (default: local)",
+    )
+    parser.add_argument(
         "--keep-pod",
         action="store_true",
-        help="leave the pod running for inspection instead of stopping it",
+        help="leave the RunPod pod running for inspection",
     )
     parser.add_argument(
         "--timeout",
@@ -157,11 +163,41 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: list[str] | None = None) -> int:
-    """Run the complete one-episode workflow."""
-    args = _parser().parse_args(argv)
-    repo_dir = Path.cwd().resolve()
-    environment = _environment(repo_dir)
+def _download_job(rss_url: str, environment: dict[str, str]) -> str:
+    output = _run_sl(
+        ["feed", "download", rss_url, "--limit", "1"],
+        environment,
+        capture=True,
+    )
+    sys.stdout.write(output)
+    job_id = job_id_from_output(output)
+    sys.stdout.write(f"Job: {job_id}\n")
+    return job_id
+
+
+def _run_local_backend(
+    args: argparse.Namespace,
+    environment: dict[str, str],
+    repo_dir: Path,
+) -> None:
+    if args.keep_pod:
+        raise ValueError("--keep-pod is only valid with --backend runpod")
+    for name in ("SL_GRANITE_GGUF", "SL_OLLAMA_TRANSLATION_MODEL"):
+        if not environment.get(name):
+            raise ValueError(f"{name} is required; run this wrapper with `direnv exec .`")
+    job_id = _download_job(args.rss_url, environment)
+    _run_sl(["local", "run", job_id, "--stage", "all"], environment)
+    _run_sl(["local", "synth", job_id], environment)
+    sys.stdout.write(
+        f"Ready for Kokoro/Abogen: {repo_dir / 'jobs' / job_id / 'local/source.txt'}\n"
+    )
+
+
+def _run_runpod_backend(
+    args: argparse.Namespace,
+    environment: dict[str, str],
+    repo_dir: Path,
+) -> None:
     for name in ("SL_RUNPOD_IMAGE", "SL_RUNPOD_GPU_ID", "HF_TOKEN"):
         if not environment.get(name):
             raise ValueError(f"{name} is required; run this wrapper with `direnv exec .`")
@@ -173,15 +209,7 @@ def main(argv: list[str] | None = None) -> int:
         pod_id_path = repo_dir / ".state" / "pod-id"
         pod_id = pod_id_path.read_text(encoding="utf-8").strip()
         wait_for_ssh(pod_id, args.timeout, args.poll_interval)
-
-        output = _run_sl(
-            ["feed", "download", args.rss_url, "--limit", "1"],
-            environment,
-            capture=True,
-        )
-        sys.stdout.write(output)
-        job_id = job_id_from_output(output)
-        sys.stdout.write(f"Job: {job_id}\n")
+        job_id = _download_job(args.rss_url, environment)
         _run_sl(["job", "submit", job_id], environment)
         _run_sl(["job", "run", job_id, "--stage", "all"], environment)
         _run_sl(["job", "pull", job_id], environment)
@@ -189,15 +217,27 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.write(
             f"Ready for Kokoro/Abogen: {repo_dir / 'jobs' / job_id / 'local/source.txt'}\n"
         )
-    except (FileNotFoundError, OSError, RuntimeError, TimeoutError, ValueError) as exc:
-        sys.stderr.write(f"submit-podcast: {exc}\n")
-        return 1
     finally:
         if pod_started and not args.keep_pod:
             try:
                 _run_sl(["pod", "stop"], environment)
             except (FileNotFoundError, OSError, RuntimeError, ValueError) as exc:
                 sys.stderr.write(f"submit-podcast: could not stop pod: {exc}\n")
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Run the complete one-episode workflow."""
+    args = _parser().parse_args(argv)
+    repo_dir = Path.cwd().resolve()
+    environment = _environment(repo_dir)
+    try:
+        if args.backend == "local":
+            _run_local_backend(args, environment, repo_dir)
+        else:
+            _run_runpod_backend(args, environment, repo_dir)
+    except (FileNotFoundError, OSError, RuntimeError, TimeoutError, ValueError) as exc:
+        sys.stderr.write(f"submit-podcast: {exc}\n")
+        return 1
     return 0
 
 

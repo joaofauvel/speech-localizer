@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 import pytest
 
+from speech_localizer import cli as cli_module
 from speech_localizer.cli import main
 from speech_localizer.config import load_config
 from speech_localizer.manifest import update_stage
@@ -131,6 +132,37 @@ def test_job_pull_downloads_only_generated_artifacts(tmp_path):
         ("/workspace/jobs/episode-abc/translation/.", str(job_dir / "translation")),
         ("/workspace/jobs/episode-abc/manifest.json", str(job_dir / "manifest.json")),
     ]
+
+
+def test_local_run_dispatches_without_runpod_configuration(tmp_path):
+    job_dir = make_job(tmp_path, "episode.mp3")
+    environment = {
+        "SL_GRANITE_GGUF": str(tmp_path / "granite.gguf"),
+        "SL_OLLAMA_TRANSLATION_MODEL": "translategemma-local",
+    }
+
+    with (
+        patch.dict(os.environ, environment, clear=True),
+        patch.object(cli_module, "run_local_job") as run_local_job,
+    ):
+        result = main(["local", "run", job_dir.name, "--stage", "translation"], repo_dir=tmp_path)
+
+    assert result == 0
+    run_local_job.assert_called_once()
+    called_job, called_config = run_local_job.call_args.args[:2]
+    assert called_job == job_dir
+    assert called_config.granite_gguf == tmp_path / "granite.gguf"
+    assert called_config.ollama_translation_model == "translategemma-local"
+    assert run_local_job.call_args.kwargs == {"stage": "translation"}
+
+
+def test_local_run_requires_local_configuration(tmp_path):
+    job_dir = make_job(tmp_path, "episode.mp3")
+
+    with patch.dict(os.environ, {}, clear=True):
+        result = main(["local", "run", job_dir.name], repo_dir=tmp_path)
+
+    assert result == 1
 
 
 def test_local_synth_prepares_abogen_input(tmp_path):

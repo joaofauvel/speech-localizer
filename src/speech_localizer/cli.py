@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, cast
 from speech_localizer.config import Config, load_config
 from speech_localizer.feed import download_episode, parse_feed
 from speech_localizer.jobs import create_job
+from speech_localizer.local_worker import run_local_job
 from speech_localizer.manifest import read_manifest
 from speech_localizer.runpod import (
     RunPodClient,
@@ -56,15 +57,23 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("job_id")
     run.add_argument("--stage", choices=("all", "asr", "translation"), default="all")
 
-    local = groups.add_parser("local", help="prepare local synthesis input")
+    local = groups.add_parser("local", help="run local inference and prepare synthesis input")
     local_subcommands = local.add_subparsers(dest="local_command", required=True)
+    local_run = local_subcommands.add_parser("run")
+    local_run.add_argument("job_id")
+    local_run.add_argument("--stage", choices=("all", "asr", "translation"), default="all")
     synth = local_subcommands.add_parser("synth")
     synth.add_argument("job_id")
     return parser
 
 
-def _config(repo_dir: Path | None) -> Config:
-    config = load_config()
+def _config(
+    repo_dir: Path | None,
+    *,
+    require_runpod: bool = True,
+    require_local: bool = False,
+) -> Config:
+    config = load_config(require_runpod=require_runpod, require_local=require_local)
     if repo_dir is None:
         return config
     return replace(
@@ -231,6 +240,12 @@ def _job_pull(args: Namespace, config: Config, client: RunPodClient) -> int:
     return 0
 
 
+def _local_run(args: Namespace, config: Config) -> int:
+    job_dir = _job_dir(config, args.job_id)
+    run_local_job(job_dir, config, stage=args.stage)
+    return 0
+
+
 def _local_synth(args: Namespace, root: Path) -> int:
     job_dir = root / "jobs" / args.job_id
     manifest = read_manifest(job_dir)
@@ -269,7 +284,11 @@ def _dispatch_job(args: Namespace, config: Config, client: RunPodClient) -> int:
 
 def _dispatch(args: Namespace, root: Path, config: Config | None, client: object | None) -> int:
     if args.group == "local":
-        return _local_synth(args, root)
+        if args.local_command == "synth":
+            return _local_synth(args, root)
+        if config is None:
+            raise RuntimeError("configuration is required for local inference")
+        return _local_run(args, config)
     if config is None:
         raise RuntimeError("configuration is required for this command")
     pod_client = _client(config, client)
@@ -288,8 +307,13 @@ def main(
     """Parse and run a local Speech Localizer command."""
     args = build_parser().parse_args(argv)
     root = (repo_dir or Path.cwd()).resolve()
-    config = None if args.group == "local" else _config(repo_dir)
     try:
+        if args.group == "local" and args.local_command == "synth":
+            config = None
+        elif args.group == "local":
+            config = _config(repo_dir, require_runpod=False, require_local=True)
+        else:
+            config = _config(repo_dir)
         return _dispatch(args, root, config, client)
     except (FileNotFoundError, RuntimeError, TypeError, ValueError) as exc:
         sys.stderr.write(f"{exc}\n")
