@@ -27,6 +27,13 @@ class Config:
     chunk_seconds: int
     asr_model_id: str
     translation_model_id: str
+    granite_gguf: Path
+    llama_server_bin: str
+    llama_host: str
+    llama_port: int
+    llama_startup_timeout: int
+    ollama_url: str
+    ollama_translation_model: str
     huggingface_token: str | None = None
 
 
@@ -52,6 +59,7 @@ def load_config(
     environ: Mapping[str, str] | None = None,
     *,
     require_runpod: bool = True,
+    require_local: bool = False,
 ) -> Config:
     """Load local and RunPod settings without persisting credentials."""
     env = os.environ if environ is None else environ
@@ -68,6 +76,16 @@ def load_config(
         if require_runpod
         else env.get("SL_RUNPOD_GPU_ID", "worker")
     )
+    granite_gguf = Path(
+        _required(env, "SL_GRANITE_GGUF")
+        if require_local
+        else env.get("SL_GRANITE_GGUF", "granite.gguf")
+    ).expanduser()
+    ollama_translation_model = (
+        _required(env, "SL_OLLAMA_TRANSLATION_MODEL")
+        if require_local
+        else env.get("SL_OLLAMA_TRANSLATION_MODEL", "")
+    )
     return Config(
         repo_dir=repo_dir,
         jobs_dir=jobs_dir,
@@ -83,5 +101,12 @@ def load_config(
         translation_model_id=env.get(
             "SL_TRANSLATION_MODEL_ID", "google/translategemma-12b-it"
         ),
+        granite_gguf=granite_gguf,
+        llama_server_bin=env.get("SL_LLAMA_SERVER_BIN", "llama-server"),
+        llama_host=env.get("SL_LLAMA_HOST", "127.0.0.1"),
+        llama_port=_positive_int(env, "SL_LLAMA_PORT", 9797),
+        llama_startup_timeout=_positive_int(env, "SL_LLAMA_STARTUP_TIMEOUT", 60),
+        ollama_url=env.get("SL_OLLAMA_URL", "http://127.0.0.1:11434"),
+        ollama_translation_model=ollama_translation_model,
         huggingface_token=env.get("HF_TOKEN") or None,
     )
