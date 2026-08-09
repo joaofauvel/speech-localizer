@@ -205,11 +205,12 @@ def test_local_run_requires_local_configuration(tmp_path):
 
 
 @pytest.mark.parametrize("argv", [["pod", "status"], ["job", "run", "episode-abc"]])
-def test_runpod_commands_require_runpod_configuration(tmp_path, argv):
+def test_runpod_commands_require_runpod_configuration(tmp_path, argv, capsys):
     with patch.dict(os.environ, {}, clear=True):
         result = main(argv, repo_dir=tmp_path)
 
     assert result == 1
+    assert "SL_RUNPOD_IMAGE is required" in capsys.readouterr().err
 
 
 def test_local_synth_does_not_require_configuration(tmp_path):
