@@ -7,8 +7,10 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from collections import deque
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from threading import Thread
 from typing import IO, TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
@@ -24,6 +26,7 @@ class HttpTransport(Protocol):
         url: str,
         body: bytes | None,
         headers: Mapping[str, str],
+        timeout: float | None = None,
     ) -> tuple[int, bytes]:
         """Send one HTTP request and return status code and response bytes."""
         ...
@@ -75,6 +78,7 @@ class UrllibTransport:
         url: str,
         body: bytes | None,
         headers: Mapping[str, str],
+        timeout: float | None = None,
     ) -> tuple[int, bytes]:
         """Send an HTTP request and map connection failures to clear errors."""
         request = urllib.request.Request(  # noqa: S310
@@ -84,7 +88,7 @@ class UrllibTransport:
             method=method,
         )
         try:
-            with urllib.request.urlopen(request, timeout=10) as response:  # noqa: S310
+            with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310
                 return int(response.status), response.read()
         except urllib.error.HTTPError as exc:
             return exc.code, exc.read()
@@ -125,7 +129,10 @@ class LlamaServer:
     """Manage one llama-server process and wait for its HTTP health endpoint."""
 
     _POLL_INTERVAL_SECONDS = 0.1
+    _HEALTH_REQUEST_TIMEOUT_SECONDS = 1.0
     _CLOSE_TIMEOUT_SECONDS = 5.0
+    _STDERR_BUFFER_LINES = 200
+    _STDERR_DRAIN_TIMEOUT_SECONDS = 1.0
 
     def __init__(
         self,
@@ -143,6 +150,9 @@ class LlamaServer:
         self._monotonic = monotonic
         self._sleep = sleep
         self._process: _Process | None = None
+        self._stderr_lines: deque[str] = deque(maxlen=self._STDERR_BUFFER_LINES)
+        self._stderr_stream: IO[str] | None = None
+        self._stderr_thread: Thread | None = None
 
     @property
     def base_url(self) -> str:
@@ -175,12 +185,14 @@ class LlamaServer:
             str(self._config.port),
         ]
         try:
+            self._stderr_lines.clear()
             self._process = self._process_factory(
                 command,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.PIPE,
                 text=True,
             )
+            self._start_stderr_drain(self._process)
             self._wait_until_ready()
         except OSError as exc:
             raise RuntimeError(
@@ -199,7 +211,7 @@ class LlamaServer:
                 raise RuntimeError("llama-server process was not started")
             returncode = process.poll()
             if returncode is not None:
-                detail = self._stderr_detail(process)
+                detail = self._stderr_detail()
                 suffix = f": {detail}" if detail else ""
                 raise RuntimeError(
                     f"llama-server exited before becoming ready (code {returncode}){suffix}"
@@ -210,6 +222,7 @@ class LlamaServer:
                     f"{self.base_url}/health",
                     None,
                     {},
+                    timeout=self._HEALTH_REQUEST_TIMEOUT_SECONDS,
                 )
             except RuntimeError as exc:
                 last_error = str(exc)
@@ -240,12 +253,44 @@ class LlamaServer:
         except subprocess.TimeoutExpired:
             process.kill()
             process.wait(timeout=self._CLOSE_TIMEOUT_SECONDS)
+        finally:
+            self._finish_stderr_drain()
 
-    @staticmethod
-    def _stderr_detail(process: _Process) -> str:
-        if process.stderr is None:
-            return ""
-        return process.stderr.read().strip()
+    def _start_stderr_drain(self, process: _Process) -> None:
+        stream = process.stderr
+        if stream is None:
+            return
+        self._stderr_stream = stream
+        self._stderr_thread = Thread(
+            target=self._drain_stderr,
+            args=(stream,),
+            name="speech-localizer-llama-stderr",
+            daemon=True,
+        )
+        self._stderr_thread.start()
+
+    def _drain_stderr(self, stream: IO[str]) -> None:
+        for line in iter(stream.readline, ""):
+            self._stderr_lines.append(line.rstrip("\r\n"))
+
+    def _finish_stderr_drain(self) -> None:
+        thread = self._stderr_thread
+        stream = self._stderr_stream
+        if thread is not None:
+            thread.join(timeout=self._STDERR_DRAIN_TIMEOUT_SECONDS)
+            if thread.is_alive() and stream is not None:
+                stream.close()
+                thread.join(timeout=self._STDERR_DRAIN_TIMEOUT_SECONDS)
+        if stream is not None and not stream.closed:
+            stream.close()
+        self._stderr_thread = None
+        self._stderr_stream = None
+
+    def _stderr_detail(self) -> str:
+        thread = self._stderr_thread
+        if thread is not None:
+            thread.join(timeout=self._STDERR_DRAIN_TIMEOUT_SECONDS)
+        return "\n".join(self._stderr_lines).strip()
 
 
 __all__ = [

@@ -14,8 +14,8 @@ class FakeTransport:
         self.responses = list(responses)
         self.requests = []
 
-    def request(self, method, url, body, headers):
-        self.requests.append((method, url, body, dict(headers)))
+    def request(self, method, url, body, headers, timeout=None):
+        self.requests.append((method, url, body, dict(headers), timeout))
         return self.responses.pop(0)
 
 
@@ -40,9 +40,10 @@ def test_granite_transcribes_chunk_with_multipart_audio(tmp_path):
     result = backend.transcribe(AudioChunk(0, chunk_path, 0.0, 60.0))
 
     assert result == "Hello, world."
-    method, url, body, headers = transport.requests[0]
+    method, url, body, headers, _timeout = transport.requests[0]
     assert method == "POST"
     assert url == "http://127.0.0.1:9797/v1/audio/transcriptions"
+    assert transport.requests[0][4] is None
     assert headers["Content-Type"].startswith("multipart/form-data; boundary=")
     assert b'name="model"' in body
     assert b'filename="chunk-00000.wav"' in body

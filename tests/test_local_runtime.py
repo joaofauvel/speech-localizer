@@ -61,8 +61,8 @@ class FakeTransport:
         self.responses = list(responses)
         self.requests = []
 
-    def request(self, method, url, body, headers):
-        self.requests.append((method, url, body, headers))
+    def request(self, method, url, body, headers, timeout=None):
+        self.requests.append((method, url, body, headers, timeout))
         response = self.responses.pop(0)
         if isinstance(response, Exception):
             raise response
@@ -96,8 +96,8 @@ def test_server_starts_with_expected_arguments_and_polls_health():
 
     assert server.base_url == "http://127.0.0.1:9797"
     assert transport.requests == [
-        ("GET", "http://127.0.0.1:9797/health", None, {}),
-        ("GET", "http://127.0.0.1:9797/health", None, {}),
+        ("GET", "http://127.0.0.1:9797/health", None, {}, 1.0),
+        ("GET", "http://127.0.0.1:9797/health", None, {}, 1.0),
     ]
     assert process.terminated is False
 
@@ -169,6 +169,25 @@ def test_server_reports_child_exit_and_reaps_process():
     assert process.terminated is False
 
 
+def test_server_drains_bounded_stderr_before_reporting_child_exit():
+    lines = "\n".join(f"stderr-{index}" for index in range(250))
+    process = FakeProcess(returncode=2, stderr=lines)
+    server = LlamaServer(
+        server_config(),
+        process_factory=lambda *_args, **_kwargs: process,
+        transport=FakeTransport([]),
+    )
+
+    with pytest.raises(RuntimeError) as error:
+        server.start()
+
+    detail = str(error.value)
+    assert "stderr-0" not in detail
+    assert "stderr-50" in detail
+    assert "stderr-249" in detail
+    assert process.wait_calls == 1
+
+
 def test_server_close_kills_process_when_graceful_wait_times_out():
     process = FakeProcess(wait_errors=1)
     server = LlamaServer(
@@ -198,7 +217,10 @@ def test_urllib_transport_returns_status_and_body():
         def read(self):
             return b"response"
 
-    with patch("speech_localizer.local_runtime.urllib.request.urlopen", return_value=Response()):
+    with patch(
+        "speech_localizer.local_runtime.urllib.request.urlopen",
+        return_value=Response(),
+    ) as urlopen:
         result = UrllibTransport().request(
             "POST",
             "http://127.0.0.1:11434/api/chat",
@@ -207,6 +229,36 @@ def test_urllib_transport_returns_status_and_body():
         )
 
     assert result == (200, b"response")
+    assert urlopen.call_args.kwargs == {"timeout": None}
+
+
+def test_urllib_transport_accepts_explicit_short_timeout_for_health_checks():
+    class Response:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def read(self):
+            return b"ok"
+
+    with patch(
+        "speech_localizer.local_runtime.urllib.request.urlopen",
+        return_value=Response(),
+    ) as urlopen:
+        result = UrllibTransport().request(
+            "GET",
+            "http://127.0.0.1:9797/health",
+            None,
+            {},
+            timeout=1.0,
+        )
+
+    assert result == (200, b"ok")
+    assert urlopen.call_args.kwargs == {"timeout": 1.0}
 
 
 def test_urllib_transport_maps_connection_errors_to_actionable_runtime_error():
