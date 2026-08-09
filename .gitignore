@@ -22,3 +22,4 @@ huggingface/
 *.ogg
 .envrc
 .direnv/
+.worktrees/
