@@ -37,7 +37,7 @@ def test_local_backend_is_default_and_runs_without_runpod(tmp_path):
     ]
 
 
-def test_local_backend_rejects_keep_pod(tmp_path):
+def test_local_backend_rejects_keep_pod(tmp_path, capsys):
     environment = {
         "SL_GRANITE_GGUF": str(tmp_path / "granite.gguf"),
         "SL_OLLAMA_TRANSLATION_MODEL": "translategemma-local",
@@ -49,6 +49,7 @@ def test_local_backend_rejects_keep_pod(tmp_path):
         result = submit_podcast.main(["--keep-pod", "https://example.test/rss"])
 
     assert result == 1
+    assert "--keep-pod is only valid with --backend runpod" in capsys.readouterr().err
     run_sl.assert_not_called()
 
 

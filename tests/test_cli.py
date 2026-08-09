@@ -7,6 +7,7 @@ import pytest
 from speech_localizer import cli as cli_module
 from speech_localizer.cli import main
 from speech_localizer.config import load_config
+from speech_localizer.feed import Episode
 from speech_localizer.manifest import update_stage
 from tests.conftest import make_job
 
@@ -132,6 +133,40 @@ def test_job_pull_downloads_only_generated_artifacts(tmp_path):
         ("/workspace/jobs/episode-abc/translation/.", str(job_dir / "translation")),
         ("/workspace/jobs/episode-abc/manifest.json", str(job_dir / "manifest.json")),
     ]
+
+
+def test_feed_download_does_not_require_runpod_configuration(tmp_path):
+    episode = Episode(
+        guid="episode-1",
+        title="Episode 1",
+        published="2026-01-01",
+        enclosure_url="https://example.test/episode.mp3",
+        filename="episode.mp3",
+    )
+    source = tmp_path / "downloaded.mp3"
+    source.write_bytes(b"audio")
+    job_dir = tmp_path / "jobs" / "episode-1"
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def read(self):
+            return b"<rss />"
+
+    with (
+        patch.dict(os.environ, {}, clear=True),
+        patch("speech_localizer.cli.urllib.request.urlopen", return_value=FakeResponse()),
+        patch("speech_localizer.cli.parse_feed", return_value=[episode]),
+        patch("speech_localizer.cli.download_episode", return_value=source),
+        patch("speech_localizer.cli.create_job", return_value=job_dir),
+    ):
+        result = main(["feed", "download", "https://example.test/rss"], repo_dir=tmp_path)
+
+    assert result == 0
 
 
 def test_local_run_dispatches_without_runpod_configuration(tmp_path):

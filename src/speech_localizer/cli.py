@@ -312,6 +312,8 @@ def main(
             config = None
         elif args.group == "local":
             config = _config(repo_dir, require_runpod=False, require_local=True)
+        elif args.group == "feed":
+            config = _config(repo_dir, require_runpod=False)
         else:
             config = _config(repo_dir)
         return _dispatch(args, root, config, client)
