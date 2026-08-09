@@ -86,12 +86,15 @@ If a host Ollama process already owns port `11434`, either stop it or set
 
 ### 3. Validate and run the complete pipeline
 
+Because `.env` is in the repository root, Compose loads it automatically:
+
 ```bash
-docker compose --env-file .env config
-docker compose --env-file .env run --rm --build speech-localizer
+docker compose config --quiet
+docker compose up -d --build
 ```
 
-The first run builds the local CUDA pipeline image, starts Ollama, pulls
+This single command builds the local CUDA pipeline image, starts persistent
+Ollama, pulls
 `translategemma:4b-it-q4_K_M` into the persistent `ollama-data` volume, downloads
 all episodes currently exposed by the RSS feed, performs ASR and Spanish
 translation for each, and writes:
@@ -100,16 +103,19 @@ translation for each, and writes:
 jobs/JOB_ID/local/source.txt
 ```
 
-The exact command to process the entire current RSS feed is:
+The detached pipeline processes the entire current RSS feed in the
+background. Monitor it with:
 
 ```bash
-docker compose --env-file .env run --rm --build speech-localizer
+docker compose logs -f speech-localizer
+docker compose ps -a
 ```
 
-Use `--limit N` when you want only the newest N episodes:
+Use `--limit N` for a limited submission; this one-shot override is useful for
+later batches:
 
 ```bash
-docker compose --env-file .env run --rm --build speech-localizer \
+docker compose run --rm --no-deps speech-localizer \
   --limit 1 https://historyofrome.libsyn.com/rss
 ```
 
@@ -118,7 +124,7 @@ editing the file:
 
 ```bash
 PODCAST_RSS_URL="https://historyofrome.libsyn.com/rss" \
-  docker compose --env-file .env run --rm --build speech-localizer
+  docker compose run --rm --no-deps speech-localizer
 ```
 
 The wrapper processes every episode returned by the current RSS feed unless
