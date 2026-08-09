@@ -50,13 +50,39 @@ def test_load_config_worker_mode_uses_safe_runpod_defaults():
 class FakeClient:
     def __init__(self):
         self.downloaded = []
+        self.uploaded = []
         self.remote_commands = []
 
     def download(self, _pod_id, remote_path, local_path):
         self.downloaded.append((remote_path, str(local_path)))
 
+    def upload(self, _pod_id, local_path, remote_path):
+        self.uploaded.append((str(local_path), remote_path))
+
     def run_remote(self, _pod_id, command):
         self.remote_commands.append(command)
+
+
+def test_job_submit_uploads_existing_generated_artifacts(tmp_path):
+    job_dir = make_job(tmp_path, "episode.mp3")
+    (job_dir / "asr/transcript.json").write_text("[]", encoding="utf-8")
+    (job_dir / "translation/segments.es.json").write_text("[]", encoding="utf-8")
+    (job_dir / "translation/text.es.txt").write_text("Texto de prueba.\n", encoding="utf-8")
+    update_stage(job_dir, "asr", "complete", "asr/transcript.json")
+    update_stage(job_dir, "translation", "complete", "translation/segments.es.json")
+    client = FakeClient()
+
+    with patch("speech_localizer.cli.read_pod_id", return_value="pod-123"):
+        result = run_cli(["job", "submit", job_dir.name], repo_dir=tmp_path, client=client)
+
+    assert result == 0
+    remote_dir = f"/workspace/jobs/{job_dir.name}"
+    assert client.uploaded == [
+        (str(job_dir / "source"), f"{remote_dir}/source"),
+        (str(job_dir / "asr"), f"{remote_dir}/asr"),
+        (str(job_dir / "translation"), f"{remote_dir}/translation"),
+        (str(job_dir / "manifest.json"), f"{remote_dir}/manifest.json"),
+    ]
 
 
 def test_job_run_uses_worker_virtualenv(tmp_path):

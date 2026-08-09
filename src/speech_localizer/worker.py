@@ -175,6 +175,16 @@ def _run_translation(
             backend.close()
 
 
+def _stage_artifact_exists(job_dir: Path, stages: Mapping[str, object], stage: str) -> bool:
+    stage_value = stages.get(stage)
+    if not isinstance(stage_value, Mapping):
+        raise TypeError(f"manifest has invalid {stage} stage")
+    if stage_value.get("status") != "complete":
+        return False
+    artifact = stage_value.get("artifact")
+    return isinstance(artifact, str) and (job_dir / artifact).is_file()
+
+
 def run_job(
     job_dir: Path,
     config: WorkerConfig,
@@ -190,16 +200,16 @@ def run_job(
     if not isinstance(stages, dict):
         raise TypeError("manifest has invalid stages")
 
-    asr_status = stages["asr"]["status"]
-    translation_status = stages["translation"]["status"]
+    asr_complete = _stage_artifact_exists(job_dir, stages, "asr")
+    translation_complete = _stage_artifact_exists(job_dir, stages, "translation")
     asr = asr_factory or GraniteSpeechBackend
     translator = translation_factory or TranslateGemmaBackend
 
-    if stage in {"all", "asr"} and asr_status != "complete":
+    if stage in {"all", "asr"} and not asr_complete:
         _run_asr(job_dir, config, asr)
-        asr_status = "complete"
-    if stage in {"all", "translation"} and translation_status != "complete":
-        if asr_status != "complete":
+        asr_complete = True
+    if stage in {"all", "translation"} and not translation_complete:
+        if not asr_complete:
             raise ValueError("translation requires a completed ASR stage")
         _run_translation(job_dir, config, translator)
 

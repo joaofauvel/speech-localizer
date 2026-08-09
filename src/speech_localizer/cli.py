@@ -175,11 +175,19 @@ def _job_dir(config: Config, job_id: str) -> Path:
     return job_dir
 
 
+def _contains_file(directory: Path) -> bool:
+    return any(path.is_file() for path in directory.rglob("*"))
+
+
 def _job_submit(args: Namespace, config: Config, client: RunPodClient) -> int:
     pod_id = _require_pod(config)
     job_dir = _job_dir(config, args.job_id)
     remote_dir = f"{config.remote_jobs_dir}/{args.job_id}"
     client.upload(pod_id, job_dir / "source", f"{remote_dir}/source")
+    for name in ("asr", "translation"):
+        artifact_dir = job_dir / name
+        if _contains_file(artifact_dir):
+            client.upload(pod_id, artifact_dir, f"{remote_dir}/{name}")
     client.upload(pod_id, job_dir / "manifest.json", f"{remote_dir}/manifest.json")
     sys.stdout.write(f"Uploaded job {args.job_id}.\n")
     return 0

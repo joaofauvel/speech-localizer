@@ -717,9 +717,9 @@ Expected: FAIL because the subcommands do not exist.
 
 - [ ] **Step 4: Implement feed and job commands**
 
-`feed download` calls `parse_feed`, applies `--limit` after ordering newest-to-oldest, downloads enclosures, creates jobs, and prints one job ID per line. `job submit` verifies the source and manifest exist, then uploads the entire `source/` directory and manifest. `job run` invokes `/app/.venv/bin/python -m speech_localizer.worker --job-dir /workspace/jobs/JOB_ID --stage STAGE` through a shell-quoted remote command, passing the non-secret worker settings and the base image's matching Python 3.12 CUDA package path.
+`feed download` calls `parse_feed`, applies `--limit` after ordering newest-to-oldest, downloads enclosures, creates jobs, and prints one job ID per line. `job submit` verifies the source and manifest exist, uploads the entire `source/` directory, and synchronizes any existing files under `asr/` and `translation/` before uploading the manifest. This preserves completed artifacts when reusing a job on a fresh pod. `job run` invokes `/app/.venv/bin/python -m speech_localizer.worker --job-dir /workspace/jobs/JOB_ID --stage STAGE` through a shell-quoted remote command, passing the non-secret worker settings and the base image's matching Python 3.12 CUDA package path.
 
-`job pull` downloads only generated artifacts and merges the remote manifest into the local job directory.
+`job pull` downloads only generated artifacts and the remote manifest into the local job directory. The worker treats a stage as complete only when its declared artifact also exists, so stale or partially uploaded manifests are recoverable.
 
 - [ ] **Step 5: Implement the local handoff**
 
