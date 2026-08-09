@@ -237,7 +237,7 @@ class LlamaServer:
             process.terminate()
         try:
             process.wait(timeout=self._CLOSE_TIMEOUT_SECONDS)
-        except TimeoutError:
+        except subprocess.TimeoutExpired:
             process.kill()
             process.wait(timeout=self._CLOSE_TIMEOUT_SECONDS)
 

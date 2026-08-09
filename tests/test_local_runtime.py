@@ -1,4 +1,5 @@
 import io
+import subprocess
 from email import policy
 from email.parser import BytesParser
 from pathlib import Path
@@ -51,7 +52,7 @@ class FakeProcess:
         self.wait_timeout = timeout
         self.wait_calls += 1
         if self.wait_calls <= self.wait_errors:
-            raise TimeoutError
+            raise subprocess.TimeoutExpired("llama-server", timeout)
         return self.returncode
 
 
