@@ -34,6 +34,7 @@ class Config:
     llama_startup_timeout: int
     ollama_url: str
     ollama_translation_model: str
+    granite_mmproj: Path | None = None
     huggingface_token: str | None = None
 
 
@@ -81,6 +82,8 @@ def load_config(
         if require_local
         else env.get("SL_GRANITE_GGUF", "granite.gguf")
     ).expanduser()
+    granite_mmproj_raw = env.get("SL_GRANITE_MMPROJ", "").strip()
+    granite_mmproj = Path(granite_mmproj_raw).expanduser() if granite_mmproj_raw else None
     ollama_translation_model = (
         _required(env, "SL_OLLAMA_TRANSLATION_MODEL")
         if require_local
@@ -102,6 +105,7 @@ def load_config(
             "SL_TRANSLATION_MODEL_ID", "google/translategemma-12b-it"
         ),
         granite_gguf=granite_gguf,
+        granite_mmproj=granite_mmproj,
         llama_server_bin=env.get("SL_LLAMA_SERVER_BIN", "llama-server"),
         llama_host=env.get("SL_LLAMA_HOST", "127.0.0.1"),
         llama_port=_positive_int(env, "SL_LLAMA_PORT", 9797),

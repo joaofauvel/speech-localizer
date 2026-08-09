@@ -69,10 +69,11 @@ class FakeTransport:
         return response
 
 
-def server_config(timeout=1):
+def server_config(timeout=1, mmproj_path=None):
     return LlamaServerConfig(
         binary="llama-server",
         model_path=Path("/models/granite.gguf"),
+        mmproj_path=mmproj_path,
         host="127.0.0.1",
         port=9797,
         startup_timeout=timeout,
@@ -112,7 +113,7 @@ def test_server_passes_model_host_and_port_to_process_factory():
 
     transport = FakeTransport([(200, b"ok")])
     server = LlamaServer(
-        server_config(),
+        server_config(mmproj_path=Path("/models/mmproj-model-f16.gguf")),
         process_factory=process_factory,
         transport=transport,
     )
@@ -125,6 +126,8 @@ def test_server_passes_model_host_and_port_to_process_factory():
                 "llama-server",
                 "--model",
                 "/models/granite.gguf",
+                "--mmproj",
+                "/models/mmproj-model-f16.gguf",
                 "--host",
                 "127.0.0.1",
                 "--port",

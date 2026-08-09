@@ -34,6 +34,7 @@ def _run_local_asr(job_dir: Path, config: Config, worker_config: WorkerConfig) -
         LlamaServerConfig(
             binary=config.llama_server_bin,
             model_path=config.granite_gguf,
+            mmproj_path=config.granite_mmproj,
             host=config.llama_host,
             port=config.llama_port,
             startup_timeout=config.llama_startup_timeout,

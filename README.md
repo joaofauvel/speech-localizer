@@ -105,6 +105,23 @@ uv run sl local synth JOB_ID
 A complete stage is reused only when its manifest status and artifact are both
 present. Translation retries therefore do not rerun ASR.
 
+### Measured local pilot
+
+On 2026-08-09, the local-default wrapper processed the latest item from
+`https://historyofrome.libsyn.com/rss` (a 71.393-second Patreon advertisement).
+The run used the Granite `granite-speech-4.1-2b-Q4_K_M.gguf` model together with
+its required `mmproj-model-f16.gguf` projector through the CUDA-enabled
+`llama-server`, followed by Ollama `translategemma:4b-it-q4_K_M`.
+
+- End-to-end elapsed time: approximately 29.9 seconds; real-time factor: 0.419
+  (about 2.39x faster than audio duration).
+- ASR: 2 60-second-boundary chunks, complete; 1,123 transcript characters and
+  202 words.
+- Translation: 2 segments, complete; 1,211 Spanish characters and 181 words;
+  `local/source.txt` was non-empty.
+- Translation-only resume took approximately 17.5 seconds, reused the ASR
+  transcript without changing it, and did not start `llama-server`.
+
 ## Explicit RunPod fallback
 
 RunPod is opt-in and remains disposable. Put the required RunPod settings and

@@ -67,6 +67,7 @@ class LlamaServerConfig:
     host: str
     port: int
     startup_timeout: int
+    mmproj_path: Path | None = None
 
 
 class UrllibTransport:
@@ -179,11 +180,17 @@ class LlamaServer:
             self._config.binary,
             "--model",
             str(self._config.model_path),
-            "--host",
-            self._config.host,
-            "--port",
-            str(self._config.port),
         ]
+        if self._config.mmproj_path is not None:
+            command.extend(["--mmproj", str(self._config.mmproj_path)])
+        command.extend(
+            [
+                "--host",
+                self._config.host,
+                "--port",
+                str(self._config.port),
+            ]
+        )
         try:
             self._stderr_lines.clear()
             self._process = self._process_factory(

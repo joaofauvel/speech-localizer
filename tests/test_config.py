@@ -22,6 +22,7 @@ def test_local_config_accepts_model_and_runtime_settings(tmp_path):
     config = load_config(
         {
             "SL_GRANITE_GGUF": str(tmp_path / "granite.gguf"),
+            "SL_GRANITE_MMPROJ": str(tmp_path / "mmproj-model-f16.gguf"),
             "SL_OLLAMA_TRANSLATION_MODEL": "translategemma:4b-q4",
             "SL_LLAMA_SERVER_BIN": "/usr/local/bin/llama-server",
             "SL_LLAMA_HOST": "127.0.0.2",
@@ -34,6 +35,7 @@ def test_local_config_accepts_model_and_runtime_settings(tmp_path):
     )
 
     assert config.granite_gguf == tmp_path / "granite.gguf"
+    assert config.granite_mmproj == tmp_path / "mmproj-model-f16.gguf"
     assert config.llama_server_bin == "/usr/local/bin/llama-server"
     assert config.llama_host == "127.0.0.2"
     assert config.llama_port == 9876
