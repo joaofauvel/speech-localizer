@@ -175,7 +175,12 @@ def _run_translation(
             backend.close()
 
 
-def _stage_artifact_exists(job_dir: Path, stages: Mapping[str, object], stage: str) -> bool:
+def stage_artifact_exists(job_dir: Path, stage: str) -> bool:
+    """Return whether a manifest stage is complete and its artifact exists."""
+    manifest = read_manifest(job_dir)
+    stages = manifest.get("stages")
+    if not isinstance(stages, Mapping):
+        raise TypeError("manifest has invalid stages")
     stage_value = stages.get(stage)
     if not isinstance(stage_value, Mapping):
         raise TypeError(f"manifest has invalid {stage} stage")
@@ -200,8 +205,8 @@ def run_job(
     if not isinstance(stages, dict):
         raise TypeError("manifest has invalid stages")
 
-    asr_complete = _stage_artifact_exists(job_dir, stages, "asr")
-    translation_complete = _stage_artifact_exists(job_dir, stages, "translation")
+    asr_complete = stage_artifact_exists(job_dir, "asr")
+    translation_complete = stage_artifact_exists(job_dir, "translation")
     asr = asr_factory or GraniteSpeechBackend
     translator = translation_factory or TranslateGemmaBackend
 
