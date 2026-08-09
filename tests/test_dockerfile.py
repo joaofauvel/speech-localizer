@@ -18,6 +18,8 @@ def test_local_dockerfile_builds_cuda_llama_server_and_packages_pipeline():
     assert "nvidia/cuda:13.3.1-devel-ubuntu24.04" in dockerfile
     assert "nvidia/cuda:13.3.1-runtime-ubuntu24.04" in dockerfile
     assert "GGML_CUDA=ON" in dockerfile
+    assert "libcuda.so.1" in dockerfile
+    assert "rpath-link" in dockerfile
     assert "llama-server" in dockerfile
     assert "uv sync --frozen --no-dev" in dockerfile
     assert "COPY scripts ./scripts" in dockerfile

@@ -13,9 +13,12 @@ RUN apt-get update \
 WORKDIR /src
 RUN git clone --depth 1 --branch "${LLAMA_CPP_REF}" \
     https://github.com/ggml-org/llama.cpp.git /src/llama.cpp
-RUN cmake -S /src/llama.cpp -B /src/llama.cpp/build \
+RUN CUDA_STUB_DIR=/usr/local/cuda/targets/x86_64-linux/lib/stubs \
+    && ln -sf libcuda.so "$CUDA_STUB_DIR/libcuda.so.1" \
+    && cmake -S /src/llama.cpp -B /src/llama.cpp/build \
         -DGGML_CUDA=ON \
         -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_EXE_LINKER_FLAGS="-Wl,-rpath-link,$CUDA_STUB_DIR" \
     && cmake --build /src/llama.cpp/build \
         --config Release --target llama-server -j"$(nproc)"
 
