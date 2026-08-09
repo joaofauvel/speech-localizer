@@ -27,8 +27,11 @@ jobs:
       - name: Install dependencies
         run: uv sync --locked --dev
 
-      - name: Run tests
-        run: uv run pytest -q
+      - name: Run tests with coverage
+        run: uv run coverage run --source=src -m pytest
+
+      - name: Report coverage
+        run: uv run coverage report
 
       - name: Check Ruff
         run: uv run ruff check .

@@ -1,6 +1,8 @@
 import sys
 import types
 
+import pytest
+
 from speech_localizer.audio import AudioChunk
 from speech_localizer.models.granite import GraniteSpeechBackend
 from speech_localizer.models.translategemma import TranslateGemmaBackend
@@ -81,6 +83,66 @@ def test_granite_41_passes_audio_to_processor(monkeypatch, tmp_path):
     assert backend.transcribe(chunk) == "decoded transcript"
     assert processor.audio == [0.0, 0.1]
     assert processor.prompt.startswith("<|audio|>")
+    backend.close()
+
+
+class FakeTranslationInputs(dict):
+    def to(self, _device):
+        return self
+
+
+class FakeTranslationProcessor:
+    def __init__(self, decoded):
+        self.decoded = decoded
+        self.messages = None
+
+    def apply_chat_template(self, messages, **kwargs):
+        assert kwargs == {
+            "tokenize": True,
+            "add_generation_prompt": True,
+            "return_dict": True,
+            "return_tensors": "pt",
+        }
+        self.messages = messages
+        return FakeTranslationInputs(input_ids=FakeInputIds())
+
+    def decode(self, generated, skip_special_tokens):
+        assert generated == [2, 3]
+        assert skip_special_tokens is True
+        return self.decoded
+
+
+class FakeTranslationModel:
+    device = "cpu"
+
+    def generate(self, **_kwargs):
+        return [[0, 1, 2, 3]]
+
+
+def test_translategemma_translates_and_releases_model(monkeypatch):
+    processor = FakeTranslationProcessor("El senado se reunió.")
+
+    def loader(_model_id):
+        return processor, FakeTranslationModel()
+
+    monkeypatch.setitem(sys.modules, "torch", FakeTorch())
+    backend = TranslateGemmaBackend("google/translategemma-12b-it", loader=loader)
+
+    assert backend.translate("The senate met.") == "El senado se reunió."
+    assert processor.messages == backend.build_message("The senate met.", "en", "es")
+
+    backend.close()
+
+
+def test_translategemma_rejects_empty_generated_text(monkeypatch):
+    def loader(_model_id):
+        return FakeTranslationProcessor("  "), FakeTranslationModel()
+
+    monkeypatch.setitem(sys.modules, "torch", FakeTorch())
+    backend = TranslateGemmaBackend("translation", loader=loader)
+
+    with pytest.raises(ValueError, match="returned empty text"):
+        backend.translate("Hello")
 
 
 def test_translategemma_builds_required_single_entry_message():

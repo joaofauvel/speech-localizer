@@ -1,42 +1,127 @@
 # Speech Localizer
 
-A small, reusable pipeline for transcribing audio on RunPod, translating it to Spanish, and handing the resulting text to a local Kokoro/Abogen workflow.
+A reproducible, filesystem-based podcast pipeline that downloads an RSS episode,
+transcribes it in Spanish-ready stages, translates the transcript to Spanish, and
+hands the result to a local Kokoro/Abogen workflow.
 
-The public repository and image contain code only. Source media, generated files, model weights, pod state, and credentials stay outside Git.
+The local backend is the default. RunPod is an explicit fallback for machines
+that cannot run the local models. The repository contains code and configuration
+examples only: source media, transcripts, translations, model weights, Ollama
+storage, pod state, and credentials stay outside Git.
 
 ## Development
 
 ```bash
 uv sync --dev
 uv run pytest -q
+uv run coverage run --source=src -m pytest
+uv run coverage report
 uv run ruff check .
 uv run mypy src
 ```
 
 ## Prerequisites
 
-- `uv`, Docker, `ffmpeg`, SSH/SCP, `direnv`, and an authenticated `runpodctl`.
-- A RunPod GPU ID in `SL_RUNPOD_GPU_ID`.
-- Hugging Face access for the selected Granite Speech and TranslateGemma models.
-- Accept the Gemma/TranslateGemma terms on Hugging Face and provide `HF_TOKEN` through your existing `.envrc`; it is forwarded only to the ephemeral pod and is never committed.
+- `uv`, `ffmpeg`, `direnv`, and a working local GPU driver (or enough CPU/RAM
+  for quantized CPU offloading).
+- `llama-server` from llama.cpp for the Granite GGUF ASR stage.
+- Ollama for the quantized TranslateGemma translation stage.
+- Kokoro/Abogen installed separately for private listening.
 
-Ensure your environment is approved before using the wrapper:
+Keep llama.cpp, Ollama's model storage, and all model files outside this
+checkout. Application code does not parse `.envrc`; load it with `direnv exec .`.
+
+## Local model setup
+
+Install llama.cpp outside the repository and build `llama-server` with the
+hardware support appropriate for the machine. For example, from a directory
+outside this checkout:
+
+```bash
+mkdir -p "$HOME/src"
+git clone https://github.com/ggerganov/llama.cpp.git "$HOME/src/llama.cpp"
+cmake -S "$HOME/src/llama.cpp" -B "$HOME/src/llama.cpp/build" -DGGML_CUDA=ON
+cmake --build "$HOME/src/llama.cpp/build" --config Release -j
+export PATH="$HOME/src/llama.cpp/build/bin:$PATH"
+llama-server --help
+```
+
+Use the llama.cpp build instructions for a non-CUDA machine when necessary.
+Obtain a Granite Speech 4.1 base-model GGUF through the approved model
+workflow, store it outside the repository, and set `SL_GRANITE_GGUF` to that
+file. Do not put the GGUF, caches, or generated audio in `jobs/` or Git.
+
+Install Ollama using its official installer, then start the local server:
+
+```bash
+ollama serve
+```
+
+In another shell, install the selected quantized TranslateGemma model using the
+model's documented Ollama import or pull procedure. The exact name is the one
+shown by `ollama list`; use that name for `SL_OLLAMA_TRANSLATION_MODEL`.
+Check placement and residency with:
+
+```bash
+ollama list
+ollama ps
+```
+
+`ollama ps` reports whether the model is on GPU or CPU/RAM. The stages are
+sequential: the temporary llama-server process is stopped after ASR before
+Ollama translation begins, so both models do not need to remain resident.
+
+Create a private `.envrc` outside Git (for example, by copying
+`.env.example`) and set the local model variables:
 
 ```bash
 direnv allow
+direnv exec . ollama list
+direnv exec . ./scripts/submit-podcast "PODCAST_RSS_URL"
 ```
+
+The local pipeline keeps one explicit `SL_CHUNK_SECONDS=60` audio boundary.
+It does not add VAD, overlap, or adaptive chunking.
 
 ## One-job workflow
 
-The public image is published to GHCR by GitHub Actions. The local wrapper reads the already-loaded environment, waits for image/SSH readiness, downloads one episode, submits it, runs ASR and translation, pulls the results, prepares `source.txt`, and stops the pod:
+The reproducible wrapper defaults to local inference. It downloads one episode,
+runs local ASR and translation as separate resumable stages, prepares
+`jobs/JOB_ID/local/source.txt`, and leaves the text ready for Kokoro/Abogen:
 
 ```bash
-direnv exec . ./scripts/submit-podcast "https://historyofrome.libsyn.com/rss"
+direnv exec . ./scripts/submit-podcast "PODCAST_RSS_URL"
 ```
 
-Use `--keep-pod` when debugging. The generated Spanish input is `jobs/JOB_ID/local/source.txt`; open it with the existing Kokoro/Abogen workflow. The wrapper never rebuilds the image. For manual recovery, the underlying commands remain `sl pod status`, `sl pod ssh`, `sl job submit`, `sl job run`, and `sl job pull`.
+For manual retries or stage isolation:
+
+```bash
+uv run sl feed download "PODCAST_RSS_URL" --limit 1
+uv run sl local run JOB_ID --stage asr
+uv run sl local run JOB_ID --stage translation
+uv run sl local synth JOB_ID
+```
+
+A complete stage is reused only when its manifest status and artifact are both
+present. Translation retries therefore do not rerun ASR.
+
+## Explicit RunPod fallback
+
+RunPod is opt-in and remains disposable. Put the required RunPod settings and
+`HF_TOKEN` in the externally loaded `.envrc`, then select the backend explicitly:
+
+```bash
+direnv exec . ./scripts/submit-podcast --backend runpod "PODCAST_RSS_URL"
+```
+
+The fallback uses the existing `pod start`, SSH readiness, job submit/run/pull,
+synthesis, and pod stop sequence. Use `--keep-pod` only with this backend when
+debugging. Never commit tokens, pod IDs, media, model caches, or transcripts.
 
 ## Local image smoke test
+
+The published image is retained for the explicit RunPod worker fallback. This
+implementation does not rebuild or publish a new image.
 
 ```bash
 docker build -t speech-localizer:local .
