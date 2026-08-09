@@ -1,0 +1,60 @@
+services:
+  ollama:
+    image: ${OLLAMA_IMAGE:-ollama/ollama:0.32.6@sha256:6b1ea96f5e72f4fbeaa3ddce98dafec32682b17a94f3e635417aafdf2eaed43a}
+    gpus: all
+    environment:
+      OLLAMA_HOST: 0.0.0.0:11434
+    ports:
+      - "${OLLAMA_PORT:-11434}:11434"
+    volumes:
+      - ollama-data:/root/.ollama
+    healthcheck:
+      test: ["CMD-SHELL", "ollama list >/dev/null 2>&1"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+      start_period: 5s
+
+  ollama-init:
+    image: ${OLLAMA_IMAGE:-ollama/ollama:0.32.6@sha256:6b1ea96f5e72f4fbeaa3ddce98dafec32682b17a94f3e635417aafdf2eaed43a}
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    env_file:
+      - .env
+    volumes:
+      - ollama-data:/root/.ollama
+    entrypoint: ["/bin/ollama"]
+    command: ["pull", "${SL_OLLAMA_TRANSLATION_MODEL:-translategemma:4b-it-q4_K_M}"]
+    restart: "no"
+
+  speech-localizer:
+    build:
+      context: .
+      dockerfile: docker/local.Dockerfile
+      args:
+        LLAMA_CPP_REF: ${LLAMA_CPP_REF:-b10331}
+    env_file:
+      - .env
+    environment:
+      SL_REPO_DIR: /app
+      SL_JOBS_DIR: /app/jobs
+      SL_STATE_DIR: /app/.state
+      SL_GRANITE_GGUF: /models/granite-speech-4.1-2b-Q4_K_M.gguf
+      SL_GRANITE_MMPROJ: /models/mmproj-model-f16.gguf
+      SL_LLAMA_SERVER_BIN: /opt/llama.cpp/bin/llama-server
+      SL_OLLAMA_URL: http://ollama:11434
+    gpus: all
+    depends_on:
+      ollama-init:
+        condition: service_completed_successfully
+    volumes:
+      - ${MODEL_DIR:?MODEL_DIR must point to the external Granite model directory}:/models:ro
+      - ${JOBS_DIR:-./jobs}:/app/jobs
+      - ${STATE_DIR:-./.state}:/app/.state
+    command: ["${PODCAST_RSS_URL:?PODCAST_RSS_URL must be set in .env}"]
+
+volumes:
+  ollama-data:

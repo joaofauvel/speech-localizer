@@ -3,11 +3,15 @@ from pathlib import Path
 from unittest.mock import patch
 
 from scripts import submit_podcast
-from scripts.submit_podcast import job_id_from_output
+from scripts.submit_podcast import job_id_from_output, job_ids_from_output
 
 
 def test_job_id_from_feed_output_uses_last_nonempty_line():
     assert job_id_from_output("Downloading...\nEpisode title\njob-123\n") == "job-123"
+
+
+def test_job_ids_from_feed_output_returns_all_nonempty_lines():
+    assert job_ids_from_output("job-123\n\njob-456\n") == ["job-123", "job-456"]
 
 
 def test_local_backend_is_default_and_runs_without_runpod(tmp_path):
@@ -16,7 +20,7 @@ def test_local_backend_is_default_and_runs_without_runpod(tmp_path):
     def fake_run_sl(arguments, _environment, *, capture=False):
         calls.append((arguments, capture))
         if arguments[:2] == ["feed", "download"]:
-            return "Downloading...\njob-123\n"
+            return "job-123\n"
         return ""
 
     environment = {
@@ -31,9 +35,38 @@ def test_local_backend_is_default_and_runs_without_runpod(tmp_path):
 
     assert result == 0
     assert calls == [
-        (["feed", "download", "https://example.test/rss", "--limit", "1"], True),
+        (["feed", "download", "https://example.test/rss"], True),
         (["local", "run", "job-123", "--stage", "all"], False),
         (["local", "synth", "job-123"], False),
+    ]
+
+
+def test_local_backend_processes_all_downloaded_jobs_and_honors_limit(tmp_path):
+    calls = []
+
+    def fake_run_sl(arguments, _environment, *, capture=False):
+        calls.append((arguments, capture))
+        if arguments[:2] == ["feed", "download"]:
+            return "job-123\njob-456\n"
+        return ""
+
+    environment = {
+        "SL_GRANITE_GGUF": str(tmp_path / "granite.gguf"),
+        "SL_OLLAMA_TRANSLATION_MODEL": "translategemma-local",
+    }
+    with (
+        patch.dict(os.environ, environment, clear=True),
+        patch.object(submit_podcast, "_run_sl", side_effect=fake_run_sl),
+    ):
+        result = submit_podcast.main(["--limit", "2", "https://example.test/rss"])
+
+    assert result == 0
+    assert calls == [
+        (["feed", "download", "https://example.test/rss", "--limit", "2"], True),
+        (["local", "run", "job-123", "--stage", "all"], False),
+        (["local", "synth", "job-123"], False),
+        (["local", "run", "job-456", "--stage", "all"], False),
+        (["local", "synth", "job-456"], False),
     ]
 
 
@@ -66,7 +99,7 @@ def test_runpod_backend_preserves_pod_workflow(tmp_path):
     def fake_run_sl(arguments, _environment, *, capture=False):
         calls.append((arguments, capture))
         if arguments[:2] == ["feed", "download"]:
-            return "job-123\n"
+            return "job-123\njob-456\n"
         return ""
 
     state = tmp_path / ".state"
@@ -88,10 +121,14 @@ def test_runpod_backend_preserves_pod_workflow(tmp_path):
     assert result == 0
     assert calls == [
         (["pod", "start"], False),
-        (["feed", "download", "https://example.test/rss", "--limit", "1"], True),
+        (["feed", "download", "https://example.test/rss"], True),
         (["job", "submit", "job-123"], False),
         (["job", "run", "job-123", "--stage", "all"], False),
         (["job", "pull", "job-123"], False),
         (["local", "synth", "job-123"], False),
+        (["job", "submit", "job-456"], False),
+        (["job", "run", "job-456", "--stage", "all"], False),
+        (["job", "pull", "job-456"], False),
+        (["local", "synth", "job-456"], False),
         (["pod", "stop"], False),
     ]

@@ -22,85 +22,133 @@ uv run mypy src
 
 ## Prerequisites
 
-- `uv`, `ffmpeg`, `direnv`, and a working local GPU driver (or enough CPU/RAM
-  for quantized CPU offloading).
-- `llama-server` from llama.cpp for the Granite GGUF ASR stage.
-- Ollama for the quantized TranslateGemma translation stage.
+- Docker Engine with Docker Compose v2 and NVIDIA Container Toolkit.
+- `aria2c` for downloading the external Granite model files.
+- `uv` for development checks; `direnv` is optional and is not required by the
+  Compose runtime.
 - Kokoro/Abogen installed separately for private listening.
 
-Keep llama.cpp, Ollama's model storage, and all model files outside this
-checkout. Application code does not parse `.envrc`; load it with `direnv exec .`.
+Keep llama.cpp build output, Ollama's model volume, Granite model files, and
+all generated jobs outside Git. Compose reads the canonical `.env` file; the
+application never needs to parse `.envrc`.
 
-## Local model setup
+## Local Compose setup
 
-Install llama.cpp outside the repository and build `llama-server` with the
-hardware support appropriate for the machine. For example, from a directory
-outside this checkout:
+Compose orchestrates the complete pipeline through Spanish text: an Ollama
+service, an Ollama model-init service, and a one-shot pipeline container. The
+pipeline image builds CUDA-enabled `llama-server` from llama.cpp tag `b10331`,
+starts it as a child only during ASR, stops it, and then calls Ollama for
+translation. Kokoro/Abogen remains a separate local handoff.
 
-```bash
-mkdir -p "$HOME/src"
-git clone https://github.com/ggerganov/llama.cpp.git "$HOME/src/llama.cpp"
-cmake -S "$HOME/src/llama.cpp" -B "$HOME/src/llama.cpp/build" -DGGML_CUDA=ON
-cmake --build "$HOME/src/llama.cpp/build" --config Release -j
-export PATH="$HOME/src/llama.cpp/build/bin:$PATH"
-llama-server --help
-```
+### 1. Download the tested Granite files outside Git
 
-Use the llama.cpp build instructions for a non-CUDA machine when necessary.
-Obtain a Granite Speech 4.1 base-model GGUF through the approved model
-workflow, store it outside the repository, and set `SL_GRANITE_GGUF` to that
-file. Do not put the GGUF, caches, or generated audio in `jobs/` or Git.
-
-Install Ollama using its official installer, then start the local server:
+Install `aria2c` if necessary, then download the public Apache-2.0 Granite
+Speech GGUF and its separate multimodal projector:
 
 ```bash
-ollama serve
+MODEL_DIR="$HOME/.local/share/speech-localizer/models"
+mkdir -p "$MODEL_DIR"
+aria2c --continue=true --max-connection-per-server=8 --split=8 \
+  --file-allocation=none \
+  --dir="$MODEL_DIR" \
+  --out=granite-speech-4.1-2b-Q4_K_M.gguf \
+  https://huggingface.co/ibm-granite/granite-speech-4.1-2b-GGUF/resolve/main/granite-speech-4.1-2b-Q4_K_M.gguf
+aria2c --continue=true --max-connection-per-server=8 --split=8 \
+  --file-allocation=none \
+  --dir="$MODEL_DIR" \
+  --out=mmproj-model-f16.gguf \
+  https://huggingface.co/ibm-granite/granite-speech-4.1-2b-GGUF/resolve/main/mmproj-model-f16.gguf
+
+sha256sum \
+  "$MODEL_DIR/granite-speech-4.1-2b-Q4_K_M.gguf" \
+  "$MODEL_DIR/mmproj-model-f16.gguf"
 ```
 
-In another shell, install the selected quantized TranslateGemma model using the
-model's documented Ollama import or pull procedure. The exact name is the one
-shown by `ollama list`; use that name for `SL_OLLAMA_TRANSLATION_MODEL`.
-Check placement and residency with:
+Expected checksums for the tested files are:
+
+```text
+d18e3e79826c4f0fa6734eb05d2db3f06baccbcd5791a83653f946b3178b35d8  granite-speech-4.1-2b-Q4_K_M.gguf
+0d3615076cbe1d35c3f60c43a60a4047b3e2eeee1b2c233580be60186faab5c5  mmproj-model-f16.gguf
+```
+
+### 2. Create the canonical `.env`
 
 ```bash
-ollama list
-ollama ps
+cp .env.example .env
 ```
 
-`ollama ps` reports whether the model is on GPU or CPU/RAM. The stages are
-sequential: the temporary llama-server process is stopped after ASR before
-Ollama translation begins, so both models do not need to remain resident.
+Edit `MODEL_DIR` if the models are stored elsewhere. `.env` is ignored by Git
+and supplies Compose with the host mount and pipeline settings. `direnv` is
+optional for developer shells; it is not used by the containers.
 
-Create a private `.envrc` outside Git (for example, by copying
-`.env.example`) and set the local model variables:
+If a host Ollama process already owns port `11434`, either stop it or set
+`OLLAMA_PORT=11435` in `.env`; containers still use `ollama:11434` internally.
+
+### 3. Validate and run the complete pipeline
 
 ```bash
-direnv allow
-direnv exec . ollama list
-direnv exec . ./scripts/submit-podcast "PODCAST_RSS_URL"
+docker compose --env-file .env config
+docker compose --env-file .env run --rm --build speech-localizer
 ```
 
-The local pipeline keeps one explicit `SL_CHUNK_SECONDS=60` audio boundary.
-It does not add VAD, overlap, or adaptive chunking.
+The first run builds the local CUDA pipeline image, starts Ollama, pulls
+`translategemma:4b-it-q4_K_M` into the persistent `ollama-data` volume, downloads
+all episodes currently exposed by the RSS feed, performs ASR and Spanish
+translation for each, and writes:
 
-## One-job workflow
+```text
+jobs/JOB_ID/local/source.txt
+```
 
-The reproducible wrapper defaults to local inference. It downloads one episode,
-runs local ASR and translation as separate resumable stages, prepares
-`jobs/JOB_ID/local/source.txt`, and leaves the text ready for Kokoro/Abogen:
+The exact command to process the entire current RSS feed is:
 
 ```bash
-direnv exec . ./scripts/submit-podcast "PODCAST_RSS_URL"
+docker compose --env-file .env run --rm --build speech-localizer
 ```
 
-For manual retries or stage isolation:
+Use `--limit N` when you want only the newest N episodes:
 
 ```bash
-uv run sl feed download "PODCAST_RSS_URL" --limit 1
-uv run sl local run JOB_ID --stage asr
-uv run sl local run JOB_ID --stage translation
-uv run sl local synth JOB_ID
+docker compose --env-file .env run --rm --build speech-localizer \
+  --limit 1 https://historyofrome.libsyn.com/rss
 ```
+
+Change `PODCAST_RSS_URL` in `.env` for another feed, or override it without
+editing the file:
+
+```bash
+PODCAST_RSS_URL="https://historyofrome.libsyn.com/rss" \
+  docker compose --env-file .env run --rm --build speech-localizer
+```
+
+The wrapper processes every episode returned by the current RSS feed unless
+`--limit N` is supplied; it does not discover episodes no longer present in the
+feed. Stop the Ollama container
+without deleting its model volume with:
+
+```bash
+docker compose --env-file .env down
+```
+
+The `SL_GRANITE_MMPROJ` file is required because the official Granite GGUF
+stores its audio projector separately. The local pipeline keeps one explicit
+`SL_CHUNK_SECONDS=60` audio boundary and does not add VAD, overlap, or adaptive
+chunking.
+
+## Batch workflow
+
+The reproducible wrapper defaults to local inference. It downloads every
+currently listed episode, runs local ASR and translation separately for each,
+prepares `jobs/JOB_ID/local/source.txt`, and leaves each result ready for
+Kokoro/Abogen. Use `--limit N` to process only the newest N episodes:
+
+```bash
+./scripts/submit-podcast --limit 1 "PODCAST_RSS_URL"
+```
+
+The Compose command above is preferred because it supplies the container
+runtime and `.env` settings. A complete stage is reused only when its manifest
+status and artifact are both present, so translation retries do not rerun ASR.
 
 A complete stage is reused only when its manifest status and artifact are both
 present. Translation retries therefore do not rerun ASR.
@@ -125,10 +173,10 @@ its required `mmproj-model-f16.gguf` projector through the CUDA-enabled
 ## Explicit RunPod fallback
 
 RunPod is opt-in and remains disposable. Put the required RunPod settings and
-`HF_TOKEN` in the externally loaded `.envrc`, then select the backend explicitly:
+`HF_TOKEN` in `.env`, then select the backend explicitly:
 
 ```bash
-direnv exec . ./scripts/submit-podcast --backend runpod "PODCAST_RSS_URL"
+./scripts/submit-podcast --backend runpod "PODCAST_RSS_URL"
 ```
 
 The fallback uses the existing `pod start`, SSH readiness, job submit/run/pull,

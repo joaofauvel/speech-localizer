@@ -3,4 +3,7 @@ set -euo pipefail
 
 repo_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$repo_dir"
-exec direnv exec . uv run python scripts/submit_podcast.py "$@"
+if [[ -f .env ]]; then
+    exec uv run --env-file .env python scripts/submit_podcast.py "$@"
+fi
+exec uv run python scripts/submit_podcast.py "$@"

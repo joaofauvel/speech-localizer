@@ -1,4 +1,4 @@
-"""Submit one RSS episode through the local Speech Localizer workflow."""
+"""Submit RSS episodes through the Speech Localizer workflow."""
 
 from __future__ import annotations
 
@@ -15,13 +15,17 @@ DEFAULT_READY_TIMEOUT = 30 * 60
 DEFAULT_POLL_INTERVAL = 5
 
 
+def job_ids_from_output(output: str) -> list[str]:
+    """Extract all non-empty job IDs emitted by `sl feed download`."""
+    values = [line.strip() for line in output.splitlines() if line.strip()]
+    if not values:
+        raise RuntimeError("feed download did not return any job IDs")
+    return values
+
+
 def job_id_from_output(output: str) -> str:
     """Extract the final non-empty line emitted by `sl feed download`."""
-    for line in reversed(output.splitlines()):
-        value = line.strip()
-        if value:
-            return value
-    raise RuntimeError("feed download did not return a job ID")
+    return job_ids_from_output(output)[-1]
 
 
 def _executable(name: str) -> str:
@@ -134,7 +138,7 @@ def _environment(repo_dir: Path) -> dict[str, str]:
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Download, translate, and prepare one podcast episode.",
+        description="Download, translate, and prepare RSS podcast episodes.",
     )
     parser.add_argument("rss_url", help="RSS or Atom feed URL")
     parser.add_argument(
@@ -147,6 +151,12 @@ def _parser() -> argparse.ArgumentParser:
         "--keep-pod",
         action="store_true",
         help="leave the RunPod pod running for inspection",
+    )
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help="process the newest N episodes (default: all feed episodes)",
     )
     parser.add_argument(
         "--timeout",
@@ -163,16 +173,20 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _download_job(rss_url: str, environment: dict[str, str]) -> str:
-    output = _run_sl(
-        ["feed", "download", rss_url, "--limit", "1"],
-        environment,
-        capture=True,
-    )
+def _download_jobs(
+    rss_url: str,
+    environment: dict[str, str],
+    limit: int | None,
+) -> list[str]:
+    arguments = ["feed", "download", rss_url]
+    if limit is not None:
+        arguments.extend(["--limit", str(limit)])
+    output = _run_sl(arguments, environment, capture=True)
     sys.stdout.write(output)
-    job_id = job_id_from_output(output)
-    sys.stdout.write(f"Job: {job_id}\n")
-    return job_id
+    job_ids = job_ids_from_output(output)
+    for job_id in job_ids:
+        sys.stdout.write(f"Job: {job_id}\n")
+    return job_ids
 
 
 def _run_local_backend(
@@ -184,12 +198,13 @@ def _run_local_backend(
         raise ValueError("--keep-pod is only valid with --backend runpod")
     for name in ("SL_GRANITE_GGUF", "SL_OLLAMA_TRANSLATION_MODEL"):
         if not environment.get(name):
-            raise ValueError(f"{name} is required; run this wrapper with `direnv exec .`")
-    job_id = _download_job(args.rss_url, environment)
-    _run_sl(["local", "run", job_id, "--stage", "all"], environment)
-    _run_sl(["local", "synth", job_id], environment)
+            raise ValueError(f"{name} is required; load .env or provide it in the environment")
+    job_ids = _download_jobs(args.rss_url, environment, args.limit)
+    for job_id in job_ids:
+        _run_sl(["local", "run", job_id, "--stage", "all"], environment)
+        _run_sl(["local", "synth", job_id], environment)
     sys.stdout.write(
-        f"Ready for Kokoro/Abogen: {repo_dir / 'jobs' / job_id / 'local/source.txt'}\n"
+        f"Processed {len(job_ids)} episode(s); jobs are under {repo_dir / 'jobs'}\n"
     )
 
 
@@ -200,7 +215,7 @@ def _run_runpod_backend(
 ) -> None:
     for name in ("SL_RUNPOD_IMAGE", "SL_RUNPOD_GPU_ID", "HF_TOKEN"):
         if not environment.get(name):
-            raise ValueError(f"{name} is required; run this wrapper with `direnv exec .`")
+            raise ValueError(f"{name} is required; load .env or provide it in the environment")
 
     pod_started = False
     try:
@@ -209,13 +224,14 @@ def _run_runpod_backend(
         pod_id_path = repo_dir / ".state" / "pod-id"
         pod_id = pod_id_path.read_text(encoding="utf-8").strip()
         wait_for_ssh(pod_id, args.timeout, args.poll_interval)
-        job_id = _download_job(args.rss_url, environment)
-        _run_sl(["job", "submit", job_id], environment)
-        _run_sl(["job", "run", job_id, "--stage", "all"], environment)
-        _run_sl(["job", "pull", job_id], environment)
-        _run_sl(["local", "synth", job_id], environment)
+        job_ids = _download_jobs(args.rss_url, environment, args.limit)
+        for job_id in job_ids:
+            _run_sl(["job", "submit", job_id], environment)
+            _run_sl(["job", "run", job_id, "--stage", "all"], environment)
+            _run_sl(["job", "pull", job_id], environment)
+            _run_sl(["local", "synth", job_id], environment)
         sys.stdout.write(
-            f"Ready for Kokoro/Abogen: {repo_dir / 'jobs' / job_id / 'local/source.txt'}\n"
+            f"Processed {len(job_ids)} episode(s); jobs are under {repo_dir / 'jobs'}\n"
         )
     finally:
         if pod_started and not args.keep_pod:
@@ -226,7 +242,7 @@ def _run_runpod_backend(
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Run the complete one-episode workflow."""
+    """Run the complete RSS batch workflow."""
     args = _parser().parse_args(argv)
     repo_dir = Path.cwd().resolve()
     environment = _environment(repo_dir)
