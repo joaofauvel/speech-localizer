@@ -42,6 +42,13 @@ def make_config(tmp_path: Path, huggingface_token: str | None = None) -> Config:
         chunk_seconds=60,
         asr_model_id="fake-asr",
         translation_model_id="fake-translation",
+        granite_gguf=tmp_path / "granite.gguf",
+        llama_server_bin="llama-server",
+        llama_host="127.0.0.1",
+        llama_port=9797,
+        llama_startup_timeout=60,
+        ollama_url="http://127.0.0.1:11434",
+        ollama_translation_model="fake-translation-local",
         huggingface_token=huggingface_token,
     )
 

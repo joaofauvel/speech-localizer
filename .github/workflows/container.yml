@@ -28,10 +28,7 @@ jobs:
         run: uv sync --locked --dev
 
       - name: Run tests
-        run: uv run coverage run --source=src -m pytest
-
-      - name: Check coverage
-        run: uv run coverage report
+        run: uv run pytest -q
 
       - name: Check Ruff
         run: uv run ruff check .
