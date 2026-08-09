@@ -36,7 +36,15 @@ application never needs to parse `.envrc`.
 
 The host NVIDIA driver and Docker's NVIDIA integration are separate
 requirements. Install the **NVIDIA Container Toolkit** using your distribution's
-package manager, then configure Docker and generate its CDI device definition:
+package manager, then configure Docker and generate its CDI device definition.
+
+For Arch Linux, including CachyOS, use the official repository package:
+
+```bash
+sudo pacman -Syu --needed nvidia-container-toolkit
+```
+
+Then run the common configuration steps:
 
 ```bash
 nvidia-smi
