@@ -34,7 +34,10 @@ def test_compose_orchestrates_ollama_and_one_shot_pipeline():
     assert "service_completed_successfully" in compose
     assert "SL_OLLAMA_URL: http://ollama:11434" in compose
     assert "SL_GRANITE_MMPROJ: /models/mmproj-model-f16.gguf" in compose
-    assert "gpus: all" in compose
+    assert compose.count("runtime: nvidia") == 2
+    assert compose.count("NVIDIA_VISIBLE_DEVICES: all") == 2
+    assert compose.count("NVIDIA_DRIVER_CAPABILITIES: compute,utility") == 2
+    assert "gpus: all" not in compose
     assert "${JOBS_DIR:-./jobs}:/app/jobs" in compose
 
 
